@@ -47,3 +47,6 @@ Data-durability conventions (see `tests/unit/test_review_fixes.py`):
   `TabbedSettingsDialog.game_profiles_changed` (adopting the Settings tab's
   store) and re-resolves the active game's profile ID, so macro hotkey scoping
   sees profile edits without a restart.
+- `AIWorkerThread` emits no signal once interrupted, so `_cleanup_threads`
+  must clear `ai_worker` itself and keep still-running workers in
+  `_retired_workers`; otherwise a reopened `OverlayWindow` ignores all input.

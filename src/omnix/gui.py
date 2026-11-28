@@ -283,11 +283,17 @@ class OverlayWindow(QWidget):
         workers = list(self._retired_workers)
         if self.ai_worker is not None:
             workers.append(self.ai_worker)
+        # An interrupted worker emits neither ``finished`` nor ``error``, so
+        # ``_finalize_worker`` never runs for it. Release the active slot here,
+        # or a reopened overlay rejects every later message in ``_on_send``.
+        self.ai_worker = None
         for worker in workers:
             if worker.isRunning():
                 worker.requestInterruption()
                 worker.wait(2000)
-        self._retired_workers.clear()
+        # Keep references to workers that are still running so Qt never
+        # destroys a live QThread.
+        self._retired_workers = [w for w in workers if w.isRunning()]
 
     def event(self, event) -> bool:
         if event is not None and event.type() == QEvent.Type.DeferredDelete:

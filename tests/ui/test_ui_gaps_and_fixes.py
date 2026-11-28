@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import json
 import sys
+import threading
 import types
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -183,6 +184,38 @@ class TestMainWindowAndOverlayFixes:
         overlay.toggle_minimize()
         assert overlay._minimized is False
         assert overlay.send_btn.isHidden() is False
+
+    def test_overlay_close_during_request_does_not_block_later_messages(self, qtbot, tmp_path):
+        import threading
+
+        cfg = Config(require_keys=False, config_dir=str(tmp_path))
+        release = threading.Event()
+        assistant = MagicMock()
+        assistant.ask_question.side_effect = lambda *a, **k: release.wait(5) and "late"
+        overlay = OverlayWindow(assistant, cfg, OmnixDesignSystem())
+        qtbot.addWidget(overlay)
+
+        overlay.chat_input.setText("first")
+        overlay._on_send()
+        first_worker = overlay.ai_worker
+        assert first_worker is not None
+
+        # Close mid-request: the interrupted worker emits no signal.
+        overlay.close()
+        assert overlay.ai_worker is None
+        release.set()
+        assert first_worker.wait(5000)
+
+        # Reopened overlay must accept and answer a new message.
+        assistant.ask_question.side_effect = None
+        assistant.ask_question.return_value = "second answer"
+        overlay.show()
+        overlay.chat_input.setText("second")
+        overlay._on_send()
+        assert overlay.ai_worker is not None
+        qtbot.waitUntil(lambda: overlay.ai_worker is None, timeout=5000)
+        assert "second answer" in overlay.chat_display.toPlainText()
+        overlay.close()
 
     def test_main_window_propagates_game_and_model_and_stops_game_timer(
         self, qtbot, tmp_path, monkeypatch
