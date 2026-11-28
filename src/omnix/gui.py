@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import html
 import logging
+import os
 import sys
+from pathlib import Path
 from typing import Dict, Optional
 
 import psutil  # type: ignore[import-untyped]
@@ -33,6 +35,7 @@ from PyQt6.QtWidgets import (
 from omnix.capabilities import detect_desktop_capabilities
 from omnix.config import Config
 from omnix.credential_store import CredentialStore
+from omnix.game_profile import GameProfileStore
 from omnix.keybind_manager import KeybindManager
 from omnix.macro_manager import MacroManager
 from omnix.providers_tab import FetchModelsThread
@@ -340,6 +343,9 @@ class MainWindow(QMainWindow):
         self.keybind_manager.load_from_dict(getattr(config, "keybinds", None) or {})
         self.macro_manager.load_from_dict(getattr(config, "macros", None) or {})
         config_dir = getattr(config, "config_dir", None)
+        self.profile_store = GameProfileStore(
+            config_dir=Path(config_dir) if config_dir is not None else None
+        )
         self.theme_manager = OmnixThemeManager(
             config_dir=str(config_dir) if config_dir is not None else None
         )
@@ -658,6 +664,27 @@ class MainWindow(QMainWindow):
         self.game_timer.timeout.connect(self._check_game)
         self.game_timer.start(5000)
 
+    def _resolve_game_profile_id(self, detected: Optional[Dict]) -> Optional[str]:
+        """Resolve a detected game dict to its GameProfile ID for macro scoping."""
+        if not detected:
+            return None
+        explicit_id = detected.get("profile_id") or detected.get("id")
+        if explicit_id:
+            return str(explicit_id)
+
+        exe_name = detected.get("process_name") or os.path.basename(detected.get("exe") or "")
+        if exe_name:
+            profile = self.profile_store.get_profile_by_executable(exe_name)
+            if profile and profile.id not in ("generic_game", "fallback"):
+                return profile.id
+
+        game_name = (detected.get("name") or "").strip().lower()
+        if game_name:
+            for profile in self.profile_store.list_profiles():
+                if profile.display_name.strip().lower() == game_name:
+                    return profile.id
+        return None
+
     def _apply_game_ui(self, detected: Optional[Dict]) -> None:
         """Update dashboard game labels and keybind scope for ``detected``."""
         if detected:
@@ -666,8 +693,7 @@ class MainWindow(QMainWindow):
             self.game_name_label.setText(name.upper())
             info = detected.get("description", "Game detected. Ask OMNIX for assistance.")
             self.game_info_label.setText(info)
-            game_id = detected.get("profile_id") or detected.get("id") or detected.get("name")
-            self.keybind_manager.set_active_game(game_id)
+            self.keybind_manager.set_active_game(self._resolve_game_profile_id(detected))
         else:
             self.game_status_label.setText("NO GAME DETECTED")
             self.game_name_label.setText("── STANDBY ──")

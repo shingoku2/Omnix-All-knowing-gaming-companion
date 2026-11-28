@@ -225,7 +225,11 @@ class TestMainWindowAndOverlayFixes:
     ):
         monkeypatch.setattr(MainWindow, "_refresh_model_list", lambda self: None)
         cfg = Config(require_keys=False, config_dir=str(tmp_path))
-        elden = {"name": "Elden Ring", "exe": "eldenring.exe"}
+        elden = {
+            "name": "Elden Ring",
+            "exe": "/games/eldenring.exe",
+            "process_name": "eldenring.exe",
+        }
 
         assistant = MagicMock()
         assistant.current_game = elden
@@ -237,9 +241,10 @@ class TestMainWindowAndOverlayFixes:
         qtbot.addWidget(window)
 
         # Startup game is reflected in UI labels immediately (before first poll)
+        # and resolved to its GameProfile ID for macro scoping.
         assert window.game_status_label.text() == "GAME: ELDEN RING"
         assert window.game_name_label.text() == "ELDEN RING"
-        assert window.keybind_manager.active_game_profile_id == "Elden Ring"
+        assert window.keybind_manager.active_game_profile_id == "elden_ring"
 
         # First poll sees the same startup game -> must NOT wipe chat via set_current_game
         window._check_game()
