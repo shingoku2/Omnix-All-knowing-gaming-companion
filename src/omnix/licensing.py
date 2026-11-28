@@ -34,7 +34,14 @@ def get_installation_id(store: CredentialBackend | None = None) -> str:
             if existing:
                 return existing
         except Exception as exc:
-            logger.warning("Could not read installation ID from credential store: %s", exc)
+            # Never overwrite the vault after a transient read failure (e.g.
+            # FileLock timeout); doing so could replace a real stored ID and
+            # make this install look like a new device.
+            logger.warning(
+                "Could not read installation ID from credential store, using machine-derived ID: %s",
+                exc,
+            )
+            return str(uuid.uuid5(uuid.NAMESPACE_URL, f"omnix:{get_machine_id()}"))
     installation_id = str(uuid.uuid4())
     if store:
         try:

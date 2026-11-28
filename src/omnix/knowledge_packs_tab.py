@@ -527,6 +527,10 @@ class KnowledgePacksTab(QWidget):
         dialog = KnowledgePackDialog(parent=self, pack=pack, game_profiles=game_profiles)
 
         if dialog.exec() == QDialog.DialogCode.Accepted:
+            if self._is_ingestion_running():
+                self._notify_ingestion_in_progress()
+                return
+
             updated_pack = dialog.get_pack()
 
             # If moved to a different game profile, purge stale chunks from old game index
@@ -544,6 +548,10 @@ class KnowledgePacksTab(QWidget):
 
     def reindex_pack(self):
         """Re-index selected pack"""
+        if self._is_ingestion_running():
+            self._notify_ingestion_in_progress()
+            return
+
         current_row = self.table.currentRow()
         if current_row < 0:
             QMessageBox.warning(self, "No Selection", "Please select a pack to re-index")
@@ -598,14 +606,21 @@ class KnowledgePacksTab(QWidget):
             self.refresh_pack_list()
             self.packs_changed.emit()
 
+    def _is_ingestion_running(self) -> bool:
+        """Return True if a background ingestion worker is currently active."""
+        return self.ingestion_worker is not None and self.ingestion_worker.isRunning()
+
+    def _notify_ingestion_in_progress(self) -> None:
+        QMessageBox.information(
+            self,
+            "Ingestion In Progress",
+            "Another knowledge pack is currently being indexed. Please wait for it to finish.",
+        )
+
     def run_ingestion(self, pack):
         """Run ingestion in background with progress dialog"""
-        if self.ingestion_worker is not None and self.ingestion_worker.isRunning():
-            QMessageBox.information(
-                self,
-                "Ingestion In Progress",
-                "Another knowledge pack is currently being indexed. Please wait for it to finish.",
-            )
+        if self._is_ingestion_running():
+            self._notify_ingestion_in_progress()
             return
 
         # Create progress dialog

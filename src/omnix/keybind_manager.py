@@ -604,6 +604,10 @@ class KeybindManager(QObject):
         success = self.register_keybind(keybind, callback, override=override)
 
         if success:
+            # Replacing an existing binding invokes unregister_keybind() on the
+            # old action, which clears macro_keybinds[macro_id]; restore the
+            # replacement metadata so game scope and persistence stay intact.
+            self.macro_keybinds[macro_keybind.macro_id] = macro_keybind
             logger.info(
                 f"Registered macro keybind: {macro_keybind.macro_id} -> {macro_keybind.keys}"
             )

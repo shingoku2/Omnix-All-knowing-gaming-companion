@@ -307,6 +307,16 @@ class TestLicensingFixes:
         assert v2.url == "https://example.com"
         monkeypatch.setattr(licensing_mod, "_validator", None)
 
+    def test_get_installation_id_read_error_does_not_overwrite_vault(self):
+        store = MagicMock()
+        store.get_credential.side_effect = TimeoutError("lock timeout")
+
+        id1 = licensing_mod.get_installation_id(store)
+        id2 = licensing_mod.get_installation_id(store)
+
+        assert id1 == id2
+        store.set_credential.assert_not_called()
+
 
 @pytest.mark.unit
 class TestCredentialStoreFixes:
@@ -511,3 +521,15 @@ class TestPackageLazyExportsAndMain:
 
         fake_assistant.set_current_game.assert_called_once_with(detected_game)
         assert len(called_gui) == 1
+
+    def test_pause_for_exit_handles_closed_stdin(self, monkeypatch):
+        import io
+        import sys
+
+        import omnix.__main__ as main_mod
+
+        closed = io.StringIO()
+        closed.close()
+        monkeypatch.setattr(sys, "stdin", closed)
+        # closed.isatty() raises ValueError; _pause_for_exit must swallow it
+        main_mod._pause_for_exit()

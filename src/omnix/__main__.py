@@ -56,7 +56,7 @@ def _pause_for_exit() -> None:
     try:
         if sys.stdin is not None and sys.stdin.isatty():
             input("Press Enter to exit...")
-    except (EOFError, OSError, RuntimeError):
+    except (EOFError, OSError, RuntimeError, ValueError):
         pass
 
 

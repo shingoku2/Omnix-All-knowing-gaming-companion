@@ -317,7 +317,10 @@ class MainWindow(QMainWindow):
         self.credential_store = credential_store
         self.design_system = design_system or OmnixDesignSystem()
         self.game_detector = game_detector
-        self.current_game: Optional[Dict] = None
+        initial_game = getattr(ai_assistant, "current_game", None)
+        self.current_game: Optional[Dict] = initial_game if isinstance(initial_game, dict) else None
+        self._missed_game_polls: int = 0
+        self._game_clear_threshold: int = 3
         self.ai_worker: Optional[AIWorkerThread] = None
         self._retired_workers: list[QThread] = []
         self.model_fetch_thread: Optional[FetchModelsThread] = None
@@ -659,6 +662,7 @@ class MainWindow(QMainWindow):
                 new_name = detected.get("name") if detected else None
 
                 if detected:
+                    self._missed_game_polls = 0
                     name = detected.get("name", "Unknown")
                     self.current_game = detected
                     self.game_status_label.setText(f"GAME: {name.upper()}")
@@ -666,6 +670,13 @@ class MainWindow(QMainWindow):
                     info = detected.get("description", "Game detected. Ask OMNIX for assistance.")
                     self.game_info_label.setText(info)
                 else:
+                    if self.current_game is not None:
+                        self._missed_game_polls += 1
+                        if self._missed_game_polls < self._game_clear_threshold:
+                            # Ignore single/transient missed polls so a brief
+                            # flicker does not wipe conversation history.
+                            return
+                    self._missed_game_polls = 0
                     self.current_game = None
                     self.game_status_label.setText("NO GAME DETECTED")
                     self.game_name_label.setText("── STANDBY ──")
@@ -708,7 +719,7 @@ class MainWindow(QMainWindow):
         if not self.overlay_window:
             return
         opacity = float(appearance.get("opacity", getattr(self.config, "overlay_opacity", 0.92)))
-        self.overlay_window.setStyleSheet(self.design_system.generate_overlay_stylesheet(opacity))
+        self.overlay_window.setStyleSheet(self.theme_manager.get_overlay_stylesheet(opacity))
         if "show_minimize" in appearance and hasattr(self.overlay_window, "min_btn"):
             self.overlay_window.min_btn.setVisible(bool(appearance["show_minimize"]))
         if "stay_on_top" in appearance:

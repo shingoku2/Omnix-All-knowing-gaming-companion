@@ -220,6 +220,56 @@ class TestMainWindowAndOverlayFixes:
         assert not window.game_timer.isActive()
         assert not window.stats_timer.isActive()
 
+    def test_main_window_preserves_startup_game_debounces_flicker_and_unifies_overlay_theme(
+        self, qtbot, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(MainWindow, "_refresh_model_list", lambda self: None)
+        cfg = Config(require_keys=False, config_dir=str(tmp_path))
+        elden = {"name": "Elden Ring", "exe": "eldenring.exe"}
+
+        assistant = MagicMock()
+        assistant.current_game = elden
+
+        detector = MagicMock()
+        detector.detect_running_game.return_value = elden
+
+        window = MainWindow(assistant, cfg, object(), OmnixDesignSystem(), detector)
+        qtbot.addWidget(window)
+
+        # First poll sees the same startup game -> must NOT wipe chat via set_current_game
+        window._check_game()
+        assistant.set_current_game.assert_not_called()
+
+        # Single missed poll -> transient flicker ignored, game & chat preserved
+        detector.detect_running_game.return_value = None
+        window._check_game()
+        assert window.current_game == elden
+        assistant.set_current_game.assert_not_called()
+
+        # Game returns on next poll -> missed counter resets, still no set_current_game
+        detector.detect_running_game.return_value = elden
+        window._check_game()
+        assistant.set_current_game.assert_not_called()
+
+        # Consecutive missed polls reaching threshold clear the game once
+        detector.detect_running_game.return_value = None
+        for _ in range(window._game_clear_threshold):
+            window._check_game()
+        assert window.current_game is None
+        assistant.set_current_game.assert_called_once_with(None)
+
+        # Theme save and overlay appearance save use the same stylesheet source
+        window.theme_manager.update_color("accent_primary", "#FF00AA")
+        cfg.overlay_opacity = 0.8
+        window._on_theme_changed({})
+        theme_qss = window.overlay_window.styleSheet()
+        window._on_overlay_appearance_changed({"opacity": 0.8})
+        appearance_qss = window.overlay_window.styleSheet()
+        assert appearance_qss == theme_qss
+        assert "#FF00AA" in appearance_qss
+
+        window.close()
+
 
 @pytest.mark.ui
 class TestSettingsTabsAndDialogsFixes:
@@ -432,6 +482,56 @@ class TestSettingsTabsAndDialogsFixes:
         fake_index.knowledge_store.save_pack.assert_called_once_with(empty_pack)
         fake_index.add_pack.assert_called_once_with(empty_pack)
         assert results == [(True, "No sources to ingest")]
+
+    def test_knowledge_packs_tab_busy_ingestion_preserves_index(self, qtbot, monkeypatch):
+        from PyQt6.QtWidgets import QDialog, QTableWidgetItem
+
+        from omnix import knowledge_packs_tab as kpt_mod
+
+        tab = KnowledgePacksTab()
+        qtbot.addWidget(tab)
+        tab.index = MagicMock()
+        tab.store = MagicMock()
+        tab.profile_store = MagicMock()
+        tab.profile_store.list_profiles.return_value = []
+
+        pack = KnowledgePack(
+            id="p1", name="Pack 1", description="", game_profile_id="g1", sources=[]
+        )
+        updated_pack = KnowledgePack(
+            id="p1", name="Pack 1", description="", game_profile_id="g2", sources=[]
+        )
+        tab.store.load_pack.return_value = pack
+        tab.table.setRowCount(1)
+        tab.table.setItem(0, 5, QTableWidgetItem("p1"))
+        tab.table.selectRow(0)
+
+        # Simulate an active ingestion worker
+        busy_worker = MagicMock()
+        busy_worker.isRunning.return_value = True
+        tab.ingestion_worker = busy_worker
+
+        info_mock = MagicMock()
+        monkeypatch.setattr(QMessageBox, "information", info_mock)
+
+        # reindex_pack must not remove the pack from the index while busy
+        tab.reindex_pack()
+        tab.index.remove_pack.assert_not_called()
+        assert info_mock.call_count == 1
+
+        # edit_pack with a game_profile_id change must also preserve the index while busy
+        fake_dialog = MagicMock()
+        fake_dialog.exec.return_value = QDialog.DialogCode.Accepted
+        fake_dialog.get_pack.return_value = updated_pack
+        monkeypatch.setattr(kpt_mod, "KnowledgePackDialog", lambda *a, **kw: fake_dialog)
+
+        tab.edit_pack()
+        tab.index.remove_pack.assert_not_called()
+        tab.store.save_pack.assert_not_called()
+        assert info_mock.call_count == 2
+
+        # Clear mock worker so closeEvent doesn't try to wait on it
+        tab.ingestion_worker = None
 
     def test_session_recap_dialog_routes_progress_error_to_progress_text(
         self, qtbot, tmp_path, monkeypatch

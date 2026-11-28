@@ -495,3 +495,28 @@ class TestMacroGeneratorManagerRunnerAndKeybinds:
         assert mgr.unregister_keybind("other") is True
         assert "other" not in mgr._hotkey_specs
         assert "other" not in mgr.active_hotkeys
+
+    def test_reregistering_macro_keybind_preserves_macro_metadata(self):
+        mgr = KeybindManager(capabilities=SimpleNamespace(global_hotkeys=False))
+        original = MacroKeybind(
+            macro_id="m_combo",
+            keys="ctrl+1",
+            description="Combo",
+            game_profile_id="elden_ring",
+        )
+        assert mgr.register_macro_keybind(original, lambda: None) is True
+
+        updated = MacroKeybind(
+            macro_id="m_combo",
+            keys="ctrl+2",
+            description="Combo Updated",
+            game_profile_id="elden_ring",
+        )
+        assert mgr.register_macro_keybind(updated, lambda: None) is True
+
+        # Metadata must survive replacing the existing action
+        assert "m_combo" in mgr.macro_keybinds
+        assert mgr.macro_keybinds["m_combo"].keys == "ctrl+2"
+        assert mgr.macro_keybinds["m_combo"].game_profile_id == "elden_ring"
+        assert any(k.action == "macro_m_combo" for k in mgr.get_keybinds_for_game("elden_ring"))
+        assert not any(k.action == "macro_m_combo" for k in mgr.get_keybinds_for_game("valorant"))
