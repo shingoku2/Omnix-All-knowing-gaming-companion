@@ -449,3 +449,49 @@ class TestMacroGeneratorManagerRunnerAndKeybinds:
         assert mgr._normalize_keys("super+g") == mgr._normalize_keys("windows+g")
         valid, _ = mgr.validate_keys("cmd+shift+k")
         assert valid is True
+
+    def test_registered_hotkeys_use_listener_canonicalization(self, monkeypatch):
+        import omnix.keybind_manager as km_mod
+
+        if not km_mod.PYNPUT_AVAILABLE:
+            pytest.skip("pynput unavailable")
+        Key, KeyCode = km_mod.Key, km_mod.KeyCode
+        f1_code = KeyCode.from_vk(112)
+
+        def win_like_canonical(key):
+            # Mirrors pynput's Windows canonical(): ctrl_l -> generic ctrl and
+            # non-modifier special keys -> KeyCode.
+            if key in (Key.ctrl_l, Key.ctrl_r):
+                return Key.ctrl
+            if key == Key.f1:
+                return f1_code
+            return key
+
+        mgr = KeybindManager(capabilities=SimpleNamespace(global_hotkeys=True))
+        fired = []
+        monkeypatch.setattr(mgr, "_trigger_action", lambda action: fired.append(action))
+        kb = Keybind(action="open", keys="ctrl+f1", description="Open", system_wide=True)
+        assert mgr.register_keybind(kb, lambda: None) is True
+        assert mgr._hotkey_specs["open"] == "ctrl+f1"
+
+        # Listener becomes available after registration (as in start_listening)
+        mgr.listener = SimpleNamespace(canonical=win_like_canonical)
+        mgr._rebuild_hotkeys()
+
+        mgr._on_press(Key.ctrl_l)
+        mgr._on_press(Key.f1)
+        assert fired == ["open"]
+        mgr._on_release(Key.f1)
+        mgr._on_release(Key.ctrl_l)
+
+        # Registration while a listener exists canonicalizes immediately
+        kb2 = Keybind(action="other", keys="ctrl+f1", description="Other", system_wide=True)
+        assert mgr.register_keybind(kb2, lambda: None, override=True) is True
+        fired.clear()
+        mgr._on_press(Key.ctrl_r)
+        mgr._on_press(Key.f1)
+        assert sorted(fired) == ["open", "other"]
+
+        assert mgr.unregister_keybind("other") is True
+        assert "other" not in mgr._hotkey_specs
+        assert "other" not in mgr.active_hotkeys

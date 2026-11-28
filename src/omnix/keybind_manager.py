@@ -116,6 +116,7 @@ class KeybindManager(QObject):
         self.callbacks: Dict[str, Callable] = {}
         self.listener: Optional[keyboard.Listener] = None
         self.active_hotkeys: Dict[str, HotKey] = {}
+        self._hotkey_specs: Dict[str, str] = {}
         self.currently_pressed: Set = set()
         self._hotkey_triggered.connect(self._dispatch_action)
 
@@ -169,9 +170,8 @@ class KeybindManager(QObject):
         if action not in self.keybinds:
             return False
 
-        # Unregister hotkey if it was system-wide
-        if action in self.active_hotkeys:
-            self._unregister_hotkey(action)
+        # Unregister hotkey if it was system-wide (also clears its stored spec)
+        self._unregister_hotkey(action)
 
         # Remove keybind and callback
         del self.keybinds[action]
@@ -277,6 +277,9 @@ class KeybindManager(QObject):
 
         try:
             self.listener = keyboard.Listener(on_press=self._on_press, on_release=self._on_release)
+            # Hotkeys registered before the listener existed were built from raw
+            # keys; rebuild them so they match canonicalized incoming events.
+            self._rebuild_hotkeys()
             self.listener.start()
             logger.info("Started global hotkey listener")
             return True
@@ -296,9 +299,15 @@ class KeybindManager(QObject):
         if not PYNPUT_AVAILABLE:
             return
 
+        # Remember the source combination so hotkeys can be re-canonicalized
+        # once a listener exists (canonical() is a listener method).
+        self._hotkey_specs[action] = keys
+
         try:
-            # Parse key combination
-            key_combo = self._parse_keys(keys)
+            # Parse key combination and canonicalize it with the same rules
+            # applied to incoming key events, otherwise special keys (F1 ->
+            # KeyCode) and Windows Ctrl/Alt variants would never match.
+            key_combo = {self._canonical_key(k) for k in self._parse_keys(keys)}
 
             # Create hotkey
             def on_activate():
@@ -313,9 +322,15 @@ class KeybindManager(QObject):
 
     def _unregister_hotkey(self, action: str):
         """Unregister a system-wide hotkey"""
+        self._hotkey_specs.pop(action, None)
         if action in self.active_hotkeys:
             del self.active_hotkeys[action]
             logger.debug(f"Unregistered hotkey: {action}")
+
+    def _rebuild_hotkeys(self) -> None:
+        """Re-register all hotkeys so their key sets use listener canonicalization."""
+        for action, keys in list(self._hotkey_specs.items()):
+            self._register_hotkey(action, keys)
 
     def _canonical_key(self, key):
         """Normalize a pynput key event using listener.canonical() when available."""

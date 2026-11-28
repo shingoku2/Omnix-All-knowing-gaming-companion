@@ -125,6 +125,9 @@ class ProvidersTab(QWidget):
         self.config = config
         self.test_thread: Optional[TestConnectionThread] = None
         self.fetch_thread: Optional[FetchModelsThread] = None
+        # Superseded workers that are still blocked in network I/O; references
+        # are retained until they finish so Qt never destroys a running QThread.
+        self._retired_threads: List[QThread] = []
 
         self.init_ui()
         self.load_config()
@@ -443,9 +446,7 @@ class ProvidersTab(QWidget):
         self.status_label.setStyleSheet("font-size: 10pt; color: #fbbf24;")
 
         # Stop any existing test
-        if self.test_thread and self.test_thread.isRunning():
-            self.test_thread.requestInterruption()
-            self.test_thread.wait(2000)
+        self._stop_or_retire(self.test_thread)
 
         self.test_thread = TestConnectionThread(base_url)
         self.test_thread.test_complete.connect(self.on_test_complete)
@@ -474,9 +475,7 @@ class ProvidersTab(QWidget):
         self.refresh_btn.setText("🔄 Loading...")
 
         # Stop any existing fetch
-        if self.fetch_thread and self.fetch_thread.isRunning():
-            self.fetch_thread.requestInterruption()
-            self.fetch_thread.wait(2000)
+        self._stop_or_retire(self.fetch_thread)
 
         self.fetch_thread = FetchModelsThread(base_url)
         self.fetch_thread.models_fetched.connect(self.on_models_fetched)
@@ -518,15 +517,56 @@ class ProvidersTab(QWidget):
         self.refresh_btn.setEnabled(True)
         self.refresh_btn.setText("🔄 Refresh Models")
 
+    def _stop_or_retire(self, thread: Optional[QThread], timeout_ms: int = 2000) -> None:
+        """Interrupt ``thread``; if it does not finish in time, retain it until it does.
+
+        ``requestInterruption()`` cannot cancel a blocking network call, so a
+        worker may outlive the wait. Dropping the last reference to a running
+        QThread aborts the process, so keep it alive and silence its signals so
+        stale results do not clobber the replacement worker's output.
+        """
+        if thread is None or not thread.isRunning():
+            return
+        thread.requestInterruption()
+        if thread.wait(timeout_ms):
+            return
+
+        logger.warning("Previous worker still running after %d ms; retaining it", timeout_ms)
+        for signal_name in ("models_fetched", "fetch_failed", "test_complete", "finished"):
+            signal = getattr(thread, signal_name, None)
+            if signal is None:
+                continue
+            try:
+                signal.disconnect()
+            except (TypeError, RuntimeError):
+                pass  # No connections to remove
+        self._retired_threads.append(thread)
+        thread.finished.connect(lambda t=thread: self._release_retired(t))
+        # Guard against the worker having finished between wait() and connect()
+        if thread.isFinished():
+            self._release_retired(thread)
+
+    def _release_retired(self, thread: QThread) -> None:
+        """Drop the reference to a retired worker once it has fully exited."""
+        # finished is emitted just before run() returns; make sure the OS thread
+        # is gone before releasing what may be the last reference to it.
+        if not thread.wait(1000):
+            return
+        if thread in self._retired_threads:
+            self._retired_threads.remove(thread)
+
     def cleanup_threads(self):
         """Gracefully interrupt and wait for background worker threads."""
-        for attr in ("test_thread", "fetch_thread"):
-            thread = getattr(self, attr, None)
+        threads = [getattr(self, attr, None) for attr in ("test_thread", "fetch_thread")]
+        threads.extend(list(self._retired_threads))
+        for thread in threads:
             if thread is not None and thread.isRunning():
                 thread.requestInterruption()
                 if not thread.wait(5000):
+                    logger.error("Worker thread did not stop in time; terminating it")
                     thread.terminate()
                     thread.wait(1000)
+        self._retired_threads = [t for t in self._retired_threads if t.isRunning()]
 
     def closeEvent(self, event):
         """Clean up threads on close"""

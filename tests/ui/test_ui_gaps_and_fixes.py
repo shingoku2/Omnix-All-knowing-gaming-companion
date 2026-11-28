@@ -12,10 +12,10 @@ from unittest.mock import MagicMock
 import pytest
 from PyQt6.QtWidgets import QMessageBox
 
-from omnix.appearance_tabs import AppAppearanceTab, OverlayAppearanceTab
+from omnix.appearance_tabs import AppAppearanceTab
 from omnix.config import Config
 from omnix.credential_store import CredentialStoreError
-from omnix.game_profile import GameProfile, GameProfileStore
+from omnix.game_profile import GameProfileStore
 from omnix.game_profiles_tab import GameProfileDialog, GameProfilesTab
 from omnix.gui import MainWindow, OverlayWindow
 from omnix.keybind_manager import KeybindManager, MacroKeybind
@@ -26,7 +26,7 @@ from omnix.macro_manager import MacroManager, MacroStep, MacroStepType
 from omnix.overlay_modes import ModeTransitionHelper, OverlayModeConfig
 from omnix.session_recap_dialog import SessionRecapDialog
 from omnix.settings_dialog import TabbedSettingsDialog
-from omnix.settings_tabs import KeybindEditDialog, KeybindingsTab, MacrosTab, MacroStepDialog
+from omnix.settings_tabs import KeybindEditDialog, MacrosTab, MacroStepDialog
 from omnix.setup_wizard import FetchModelsThread as WizardFetchModelsThread
 from omnix.setup_wizard import SetupWizard
 from omnix.ui.components.avatar_display import OmnixAvatarDisplay
@@ -315,6 +315,58 @@ class TestSettingsTabsAndDialogsFixes:
         assert cfg.overlay_stay_on_top is False
         assert cfg.overlay_edge_snapping is False
         assert cfg.overlay_show_minimize is False
+
+    def test_providers_tab_retains_blocked_fetch_worker_until_finished(
+        self, qtbot, tmp_path, monkeypatch
+    ):
+        import threading
+
+        from PyQt6.QtCore import QThread, pyqtSignal
+
+        from omnix import providers_tab
+
+        release = threading.Event()
+
+        class BlockingFetch(QThread):
+            models_fetched = pyqtSignal(list)
+            fetch_failed = pyqtSignal(str)
+
+            def run(self):
+                # Simulates client.list() ignoring requestInterruption()
+                release.wait(5)
+                self.models_fetched.emit(["stale-model"])
+
+        monkeypatch.setattr(providers_tab.ProvidersTab, "refresh_models", lambda self: None)
+        cfg = Config(require_keys=False, config_dir=str(tmp_path))
+        tab = providers_tab.ProvidersTab(cfg)
+        qtbot.addWidget(tab)
+
+        stale = []
+        old = BlockingFetch()
+        old.models_fetched.connect(lambda models: stale.append(models))
+        tab.fetch_thread = old
+        old.start()
+
+        tab._stop_or_retire(old, timeout_ms=50)
+        assert old.isRunning()
+        assert old in tab._retired_threads
+
+        # The caller may now replace fetch_thread; the retired worker stays referenced
+        tab.fetch_thread = None
+        release.set()
+        qtbot.waitUntil(lambda: old not in tab._retired_threads, timeout=5000)
+        assert old.isFinished()
+        # Stale results from the superseded worker were disconnected
+        assert stale == []
+
+        # A worker that finishes promptly is never retired
+        release.set()
+        quick = BlockingFetch()
+        quick.start()
+        tab._stop_or_retire(quick, timeout_ms=2000)
+        assert quick.isFinished()
+        assert tab._retired_threads == []
+        tab.cleanup_threads()
 
     def test_setup_wizard_fetch_models_supports_pydantic_models(self, qtbot, monkeypatch):
         fake_client = MagicMock()

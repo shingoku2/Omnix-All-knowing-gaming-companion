@@ -7,7 +7,6 @@ import json
 import os
 import threading
 import time
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -17,7 +16,7 @@ import omnix.config as config_mod
 import omnix.licensing as licensing_mod
 from omnix.base_store import BaseStore
 from omnix.capabilities import detect_desktop_capabilities
-from omnix.credential_store import CredentialStore, CredentialStoreError
+from omnix.credential_store import CredentialStore
 from omnix.error_recovery import ErrorRecovery, error_boundary
 from omnix.filelock import FileLock
 from omnix.migrations import MigrationManager, migrate_user_data
@@ -333,16 +332,72 @@ class TestCredentialStoreFixes:
             t.join()
         assert results == ["v"] * 8
 
+    @staticmethod
+    def _force_password_fallback(monkeypatch, tmp_path):
+        """Disable the OS keyring and isolate fallback keys under tmp_path."""
+        import omnix.credential_store as cs_mod
+
+        def _no_keyring(*_args, **_kwargs):
+            raise cs_mod.KeyringError("keyring disabled for test")
+
+        monkeypatch.setattr(cs_mod.keyring, "get_password", _no_keyring)
+        monkeypatch.setattr(cs_mod.keyring, "set_password", _no_keyring)
+        monkeypatch.setattr(cs_mod, "_SECURE_TEMP_DIR", tmp_path / "secure")
+        return cs_mod
+
     def test_wrong_password_raises_or_returns_none_without_quarantine(self, tmp_path, monkeypatch):
+        self._force_password_fallback(monkeypatch, tmp_path)
+        vault_dir = tmp_path / "vault"
+
         monkeypatch.setenv("OMNIX_MASTER_PASSWORD", "pass-one")
-        store1 = CredentialStore(base_dir=tmp_path, allow_password_prompt=False)
-        monkeypatch.setattr(store1, "_keyring_available", lambda: False)
+        store1 = CredentialStore(base_dir=vault_dir, allow_password_prompt=False)
         store1.save_credentials({"AI_API_KEY": "secret"})
+        assert store1._keyring_available is False
 
         monkeypatch.setenv("OMNIX_MASTER_PASSWORD", "pass-two")
-        store2 = CredentialStore(base_dir=tmp_path, allow_password_prompt=False)
-        monkeypatch.setattr(store2, "_keyring_available", lambda: False)
+        store2 = CredentialStore(base_dir=vault_dir, allow_password_prompt=False)
         assert store2.get("AI_API_KEY") is None
+        # A wrong password must not quarantine the still-valid vault
+        assert store2.credential_path.exists()
+        assert not any(vault_dir.glob("credentials.enc.decryption_failed*"))
+        assert not any(vault_dir.glob("credentials.enc.corrupt*"))
+
+        monkeypatch.setenv("OMNIX_MASTER_PASSWORD", "pass-one")
+        store3 = CredentialStore(base_dir=vault_dir, allow_password_prompt=False)
+        assert store3.get("AI_API_KEY") == "secret"
+
+    def test_fallback_key_migrated_from_noncanonical_hash_dir(self, tmp_path, monkeypatch):
+        cs_mod = self._force_password_fallback(monkeypatch, tmp_path)
+        monkeypatch.setenv("OMNIX_MASTER_PASSWORD", "pass-one")
+        real_dir = tmp_path / "real"
+        real_dir.mkdir()
+        link_dir = tmp_path / "link"
+        try:
+            link_dir.symlink_to(real_dir, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            pytest.skip("symlinks unavailable on this platform")
+
+        # Simulate an older release that stored the key under the hash of the
+        # non-canonical (symlinked) directory spelling.
+        store = CredentialStore(base_dir=link_dir, allow_password_prompt=False)
+        assert store._legacy_fallback_dir is not None
+        legacy_dir = store._legacy_fallback_dir
+        monkeypatch.setattr(store, "_fallback_dir", legacy_dir)
+        store.save_credentials({"AI_API_KEY": "secret"})
+        legacy_key = legacy_dir / cs_mod._FALLBACK_KEY_FILE
+        assert legacy_key.exists()
+
+        upgraded = CredentialStore(base_dir=link_dir, allow_password_prompt=False)
+        canonical_key = upgraded._fallback_dir / cs_mod._FALLBACK_KEY_FILE
+        assert not canonical_key.exists()
+        assert upgraded.get("AI_API_KEY") == "secret"
+        assert canonical_key.exists()
+
+        # The canonical directory spelling now resolves to the migrated key
+        assert (
+            CredentialStore(base_dir=real_dir, allow_password_prompt=False).get("AI_API_KEY")
+            == "secret"
+        )
 
 
 @pytest.mark.unit
