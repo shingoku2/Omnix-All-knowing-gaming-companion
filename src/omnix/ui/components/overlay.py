@@ -5,6 +5,7 @@ Omnix Overlay Components
 Components specifically designed for the in-game overlay.
 """
 
+import html
 from typing import Optional
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
@@ -48,16 +49,16 @@ class OmnixOverlayPanel(QFrame):
         """
         super().__init__(parent)
 
-        self.opacity = opacity
+        self.opacity = max(0.0, min(1.0, float(opacity)))
 
         # Set frame properties
         self.setFrameShape(QFrame.Shape.StyledPanel)
 
-        # Apply styling
-        bg_alpha = format(int(opacity * 255), "02x")
+        # Apply styling (Qt QSS uses #AARRGGBB for 8-digit hex colors)
+        bg_alpha = format(int(round(self.opacity * 255)), "02x")
         self.setStyleSheet(f"""
             OmnixOverlayPanel {{
-                background-color: #0F0F1A{bg_alpha};
+                background-color: #{bg_alpha}0F0F1A;
                 border: 1px solid {COLORS.accent_primary};
                 border-radius: {RADIUS.md}px;
             }}
@@ -190,15 +191,18 @@ class OmnixOverlayChatWidget(QWidget):
         else:
             sender_color = COLORS.text_secondary
 
+        safe_sender = html.escape(str(sender))
+        safe_message = html.escape(str(message)).replace("\n", "<br/>")
+
         # Format message
-        html = f"""
+        msg_html = f"""
         <div style="margin: 4px 0;">
-            <span style="color: {sender_color}; font-weight: 600;">{sender}:</span>
-            <span style="color: {COLORS.text_primary};">{message}</span>
+            <span style="color: {sender_color}; font-weight: 600;">{safe_sender}:</span>
+            <span style="color: {COLORS.text_primary};">{safe_message}</span>
         </div>
         """
 
-        self.chat_display.append(html)
+        self.chat_display.append(msg_html)
 
         # Scroll to bottom
         scrollbar = self.chat_display.verticalScrollBar()

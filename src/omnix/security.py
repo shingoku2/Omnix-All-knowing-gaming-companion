@@ -14,7 +14,7 @@ _POSIX = os.name != "nt"
 
 def ensure_private_dir(path: Path) -> None:
     """Create a directory with owner-only permissions when possible."""
-    path.mkdir(parents=True, exist_ok=True)
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
     if _POSIX:
         _set_mode(path, 0o700, is_dir=True)
 
@@ -29,11 +29,11 @@ def ensure_private_file(path: Path) -> None:
 def _set_mode(path: Path, mode: int, *, is_dir: bool) -> None:
     try:
         os.chmod(path, mode)
+        actual_mode = path.stat().st_mode & 0o777
     except OSError as exc:  # pragma: no cover - defensive guard
         logger.warning("Unable to set secure permissions on %s: %s", path, exc)
         return
 
-    actual_mode = path.stat().st_mode & 0o777
     if actual_mode & 0o077:
         logger.warning(
             "Insecure permissions on %s (%o); expected owner-only %s (0%o)",
@@ -53,15 +53,30 @@ def enforce_private_paths(paths: Iterable[Path], *, is_dir: bool = False) -> Non
             ensure_private_file(path)
 
 
+def _redact_value(value: object, targets: set[str]) -> object:
+    if isinstance(value, Mapping):
+        return {
+            key: (
+                "***redacted***"
+                if str(key).lower() in targets and val
+                else _redact_value(val, targets)
+            )
+            for key, val in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_value(item, targets) for item in value]
+    return value
+
+
 def redact_sensitive_values(
     data: Mapping[str, object], sensitive_keys: Iterable[str]
 ) -> dict[str, object]:
-    """Return a copy of ``data`` with sensitive keys redacted."""
+    """Return a copy of ``data`` with sensitive keys redacted (including nested dicts/lists)."""
     targets = {key.lower() for key in sensitive_keys}
     redacted: dict[str, object] = {}
     for key, value in data.items():
         if key.lower() in targets and value:
             redacted[key] = "***redacted***"
         else:
-            redacted[key] = value
+            redacted[key] = _redact_value(value, targets)
     return redacted

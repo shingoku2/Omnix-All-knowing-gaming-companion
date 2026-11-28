@@ -69,9 +69,11 @@ class CredentialStore:
         self.service_name = service_name
         resolved_dir = base_dir if base_dir is not None else config_dir
         self.config_dir = (
-            Path(resolved_dir)
+            Path(resolved_dir).expanduser()
             if resolved_dir is not None
-            else Path(os.getenv("OMNIX_CONFIG_DIR", str(Path.home() / ".gaming_ai_assistant")))
+            else Path(
+                os.getenv("OMNIX_CONFIG_DIR") or str(Path.home() / ".gaming_ai_assistant")
+            ).expanduser()
         )
         self.credential_path = self.config_dir / credential_filename
         self._cipher: Optional[Fernet] = None
@@ -81,11 +83,11 @@ class CredentialStore:
         self._keyring_available = True
 
         # Instance-scoped fallback key directory: hashed from service_name +
-        # config_dir so distinct CredentialStore instances (e.g. different
-        # config dirs, or tests running alongside a real install) never share
-        # or clobber each other's password-derived key.
+        # canonical config_dir so distinct CredentialStore instances never share
+        # or clobber each other's password-derived key while relative/absolute
+        # paths to the same directory stay consistent.
         instance_key = hashlib.sha256(
-            f"{self.service_name}:{self.config_dir}".encode("utf-8")
+            f"{self.service_name}:{self.config_dir.resolve()}".encode("utf-8")
         ).hexdigest()[:32]
         self._fallback_dir = _SECURE_TEMP_DIR / instance_key
         self._file_lock = FileLock(str(self.credential_path) + ".lock")
@@ -147,7 +149,8 @@ class CredentialStore:
 
     def get_credential(self, service: str, key: str) -> Optional[str]:
         composite_key = self._compose_key(service, key)
-        data = self._load_raw()
+        with self._lock, self._file_lock:
+            data = self._load_raw()
         if composite_key in data:
             return data.get(composite_key)
         return data.get(key)
@@ -189,7 +192,13 @@ class CredentialStore:
 
         try:
             raw_text = raw_bytes.decode("utf-8")
-            envelope = json.loads(raw_text)
+            parsed = json.loads(raw_text)
+            if isinstance(parsed, dict):
+                envelope = parsed
+            else:
+                logger.warning("Credential file contains non-object JSON; quarantining")
+                self._quarantine_file(".corrupted")
+                return {}
         except (UnicodeDecodeError, json.JSONDecodeError):
             envelope = None
 
@@ -197,6 +206,9 @@ class CredentialStore:
             if envelope.get("encrypted"):
                 payload_b64 = envelope.get("payload", "")
                 if not payload_b64:
+                    return {}
+                if not isinstance(payload_b64, str):
+                    self._quarantine_file(".corrupted")
                     return {}
 
                 try:
@@ -227,7 +239,7 @@ class CredentialStore:
 
             if "ciphertext" in envelope:
                 ciphertext = envelope.get("ciphertext", "")
-                if not ciphertext:
+                if not ciphertext or not isinstance(ciphertext, str):
                     return {}
                 try:
                     plaintext = self._get_cipher().decrypt(ciphertext.encode("utf-8"))
@@ -439,8 +451,8 @@ class CredentialStore:
         # backward compatibility with keys written before per-instance scoping
         fallback_paths = [
             self._fallback_dir / _FALLBACK_KEY_FILE,  # Current instance-scoped location
-            _SECURE_TEMP_DIR / _FALLBACK_KEY_FILE,  # Legacy shared-global location
             self.config_dir / _FALLBACK_KEY_FILE,  # Legacy per-config-dir location
+            _SECURE_TEMP_DIR / _FALLBACK_KEY_FILE,  # Legacy shared-global location
         ]
 
         fallback_path = None
@@ -453,7 +465,7 @@ class CredentialStore:
             return None
 
         try:
-            with open(fallback_path, "r") as fh:
+            with open(fallback_path, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
         except (json.JSONDecodeError, IOError) as exc:
             logger.error("Failed to read fallback key file: %s", exc)
@@ -480,7 +492,7 @@ class CredentialStore:
         try:
             salt = base64.b64decode(data["salt"])
             encrypted_key = base64.b64decode(data["encrypted_key"])
-            iterations = data.get("iterations", _PBKDF2_ITERATIONS)
+            iterations = int(data.get("iterations", _PBKDF2_ITERATIONS))
 
             # Derive key from password
             kdf = PBKDF2HMAC(
@@ -498,7 +510,7 @@ class CredentialStore:
             logger.debug("Successfully loaded encryption key from password-based storage")
             return key_bytes
 
-        except (InvalidToken, KeyError) as exc:
+        except (InvalidToken, KeyError, ValueError, TypeError) as exc:
             logger.error("Failed to decrypt fallback key (wrong password?): %s", exc)
             raise CredentialDecryptionError(
                 "Failed to decrypt master key. Your password may be incorrect."

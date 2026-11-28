@@ -50,13 +50,15 @@ class KnowledgeIntegration:
         Returns:
             True if knowledge packs should be used
         """
-        # Check profile setting
+        # Check profile setting before hitting disk
         use_knowledge = extra_settings.get("use_knowledge_packs", True)
+        if not use_knowledge:
+            return False
 
         # Check if there are any enabled packs for this game
         enabled_packs = self.knowledge_store.get_enabled_packs_for_game(game_profile_id)
 
-        return use_knowledge and len(enabled_packs) > 0
+        return len(enabled_packs) > 0
 
     def get_knowledge_context(
         self, game_profile_id: str, question: str, extra_settings: Dict
@@ -112,11 +114,14 @@ class KnowledgeIntegration:
             context = "\n".join(context_parts)
             logger.info(f"Retrieved {len(relevant_chunks)} relevant chunks for question")
 
+            # PRIVACY: Truncate logged query consistently with log_conversation()
+            safe_question = (question[:50] + "...") if len(question) > 50 else question
+
             # Log the knowledge query event
             self.session_logger.log_event(
                 game_profile_id=game_profile_id,
                 event_type="knowledge_query",
-                content=question,
+                content=safe_question,
                 meta={"chunks_retrieved": len(relevant_chunks)},
             )
 

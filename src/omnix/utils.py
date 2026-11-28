@@ -27,23 +27,37 @@ def setup_logging(log_level: str = "INFO") -> Path:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_filename = f"gaming_ai_assistant_{timestamp}.log"
 
-    config_dir = Path(os.getenv("OMNIX_CONFIG_DIR", str(Path.home() / ".gaming_ai_assistant")))
+    config_dir = Path(
+        os.getenv("OMNIX_CONFIG_DIR") or str(Path.home() / ".gaming_ai_assistant")
+    ).expanduser()
     log_dir = config_dir / "logs"
 
     try:
         ensure_private_dir(log_dir)
     except (PermissionError, OSError) as e:
-        fallback_dir = Path(tempfile.gettempdir()) / "omnix-logs"
+        fallback_dir = (
+            Path(tempfile.gettempdir())
+            / f"omnix-logs-{os.getuid() if hasattr(os, 'getuid') else 'user'}"
+        )
         print(f"⚠️  Cannot write to application log directory ({e}); using {fallback_dir}")
-        ensure_private_dir(fallback_dir)
-        log_dir = fallback_dir
+        try:
+            ensure_private_dir(fallback_dir)
+            log_dir = fallback_dir
+        except (PermissionError, OSError):
+            log_dir = Path(tempfile.gettempdir())
 
     log_file = log_dir / log_filename
     print(f"✓ Log file will be created at: {log_file}")
 
+    resolved_level = logging.INFO
+    if isinstance(log_level, str):
+        candidate = getattr(logging, log_level.upper(), None)
+        if isinstance(candidate, int):
+            resolved_level = candidate
+
     try:
         logging.basicConfig(
-            level=getattr(logging, log_level.upper(), logging.INFO),
+            level=resolved_level,
             format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
             handlers=[
                 logging.FileHandler(log_file, encoding="utf-8"),
@@ -79,7 +93,7 @@ def setup_logging(log_level: str = "INFO") -> Path:
 
         # As a last resort, try console-only logging
         logging.basicConfig(
-            level=getattr(logging, log_level.upper(), logging.INFO),
+            level=resolved_level,
             format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
             handlers=[logging.StreamHandler(sys.stdout)],
             force=True,
@@ -91,18 +105,32 @@ def setup_logging(log_level: str = "INFO") -> Path:
 
 def cleanup_logging(log_file_path: Optional[Path] = None):
     """Ensure all log handlers are flushed and closed properly."""
-    logger = logging.getLogger(__name__)
-    logger.info("=" * 70)
-    logger.info("Application shutting down - closing log file")
-    if log_file_path:
-        logger.info(f"Final log location: {log_file_path}")
-    logger.info("=" * 70)
+    root_logger = logging.getLogger()
+    active_handlers = [
+        h for h in root_logger.handlers if not getattr(getattr(h, "stream", None), "closed", False)
+    ]
+    if active_handlers and len(active_handlers) == len(root_logger.handlers):
+        try:
+            logger = logging.getLogger(__name__)
+            logger.info("=" * 70)
+            logger.info("Application shutting down - closing log file")
+            if log_file_path:
+                logger.info(f"Final log location: {log_file_path}")
+            logger.info("=" * 70)
+        except (ValueError, OSError):
+            pass
 
-    # Flush and close all handlers
-    for handler in logging.getLogger().handlers[:]:
-        handler.flush()
-        handler.close()
-        logging.getLogger().removeHandler(handler)
+    # Flush and close all handlers safely (streams may already be closed at atexit)
+    for handler in root_logger.handlers[:]:
+        try:
+            handler.flush()
+        except (ValueError, OSError):
+            pass
+        try:
+            handler.close()
+        except (ValueError, OSError):
+            pass
+        root_logger.removeHandler(handler)
 
 
 def error_handler(
@@ -128,8 +156,9 @@ def error_handler(
             try:
                 return func(*args, **kwargs)
             except Exception as exc:  # noqa: BLE001
-                log = logger or logging.getLogger(func.__module__)
-                log.error("Error in %s: %s", func.__name__, exc)
+                log = logger or logging.getLogger(getattr(func, "__module__", __name__))
+                func_name = getattr(func, "__name__", repr(func))
+                log.error("Error in %s: %s", func_name, exc)
                 log.debug(traceback.format_exc())
 
                 if reraise:
@@ -163,7 +192,8 @@ class SafeExecutor:
         try:
             return func(*args, **kwargs)
         except Exception as exc:  # noqa: BLE001
-            self.logger.error("Error executing %s: %s", func.__name__, exc)
+            func_name = getattr(func, "__name__", repr(func))
+            self.logger.error("Error executing %s: %s", func_name, exc)
             self.logger.debug(traceback.format_exc())
             return default_return
 
@@ -191,25 +221,28 @@ class SafeExecutor:
 
         import time
 
+        retries = max(0, max_retries)
+        sleep_delay = max(0.0, delay)
+        func_name = getattr(func, "__name__", repr(func))
         last_exception: Exception | None = None
-        for attempt in range(max_retries + 1):
+        for attempt in range(retries + 1):
             try:
                 return func(*args, **kwargs)
             except Exception as exc:  # noqa: BLE001
                 last_exception = exc
-                if attempt < max_retries:
+                if attempt < retries:
                     self.logger.warning(
                         "Attempt %s failed for %s: %s. Retrying in %.1fs...",
                         attempt + 1,
-                        func.__name__,
+                        func_name,
                         exc,
-                        delay,
+                        sleep_delay,
                     )
                     self.logger.debug(traceback.format_exc())
-                    time.sleep(delay)
+                    time.sleep(sleep_delay)
                 else:
                     self.logger.error(
-                        "All %s attempts failed for %s: %s", max_retries + 1, func.__name__, exc
+                        "All %s attempts failed for %s: %s", retries + 1, func_name, exc
                     )
                     self.logger.debug(traceback.format_exc())
 

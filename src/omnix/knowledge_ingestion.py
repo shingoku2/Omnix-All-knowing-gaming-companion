@@ -133,15 +133,15 @@ class FileIngestor:
             # Remove headers (but keep the text)
             content = re.sub(r"^#+\s+", "", content, flags=re.MULTILINE)
             content = re.sub(r"\n#+\s+", "\n", content)
-            # Remove bold/italic markers
-            content = re.sub(r"\*\*([^*]+)\*\*", r"\1", content)
-            content = re.sub(r"\*([^*]+)\*", r"\1", content)
-            content = re.sub(r"__([^_]+)__", r"\1", content)
-            content = re.sub(r"_([^_]+)_", r"\1", content)
+            # Remove images BEFORE links so ![alt](url) isn't partially matched as a link
+            content = re.sub(r"!\[([^\]]*)\]\([^\)]+\)", "", content)
             # Remove links but keep text
             content = re.sub(r"\[([^\]]+)\]\([^\)]+\)", r"\1", content)
-            # Remove images
-            content = re.sub(r"!\[([^\]]*)\]\([^\)]+\)", "", content)
+            # Remove bold/italic markers (avoid stripping snake_case underscores inside words)
+            content = re.sub(r"\*\*([^*]+)\*\*", r"\1", content)
+            content = re.sub(r"\*([^*]+)\*", r"\1", content)
+            content = re.sub(r"(?<!\w)__([^_]+)__(?!\w)", r"\1", content)
+            content = re.sub(r"(?<!\w)_([^_]+)_(?!\w)", r"\1", content)
 
             logger.info(f"Extracted text from markdown: {validated_path}")
             return content.strip()
@@ -248,9 +248,9 @@ class URLIngestor:
 
     @staticmethod
     def _assert_public_url(url: str) -> None:
-        """Reject URLs that target loopback/private/link-local/reserved
+        """Reject URLs that target loopback/private/link-local/reserved/non-global
         addresses to prevent SSRF against internal services (e.g. cloud
-        metadata endpoints, LAN admin panels) via knowledge pack imports.
+        metadata endpoints, CGNAT, LAN admin panels) via knowledge pack imports.
         """
         parsed = urlparse(url)
         if parsed.scheme not in ("http", "https"):
@@ -267,13 +267,15 @@ class URLIngestor:
 
         for family, _, _, _, sockaddr in addrinfo:
             ip = ipaddress.ip_address(sockaddr[0])
+            check_ip = getattr(ip, "ipv4_mapped", None) or ip
             if (
-                ip.is_loopback
-                or ip.is_private
-                or ip.is_link_local
-                or ip.is_reserved
-                or ip.is_multicast
-                or ip.is_unspecified
+                not check_ip.is_global
+                or check_ip.is_loopback
+                or check_ip.is_private
+                or check_ip.is_link_local
+                or check_ip.is_reserved
+                or check_ip.is_multicast
+                or check_ip.is_unspecified
             ):
                 raise IngestionError(
                     f"Refusing to fetch URL resolving to a non-public address: "
@@ -336,11 +338,11 @@ class URLIngestor:
 
             # Extract text
             # Try to find main content area first
-            main_content = None
-            for tag in ["main", "article", 'div[role="main"]']:
-                main_content = soup.find(tag)
-                if main_content:
-                    break
+            main_content = (
+                soup.find("main")
+                or soup.find("article")
+                or soup.find("div", attrs={"role": "main"})
+            )
 
             if main_content:
                 text = main_content.get_text(separator="\n", strip=True)
@@ -355,6 +357,8 @@ class URLIngestor:
             logger.info(f"Extracted text from URL: {url} ({len(content)} chars)")
             return content
 
+        except IngestionError:
+            raise
         except requests.RequestException as e:
             logger.error(f"Failed to fetch URL {url}: {e}")
             raise IngestionError(f"Failed to fetch URL: {e}")
@@ -377,7 +381,7 @@ class NoteIngestor:
         Returns:
             Cleaned content
         """
-        if not content:
+        if not content or not content.strip():
             raise IngestionError("Note content is empty")
 
         return content.strip()
@@ -441,7 +445,7 @@ class IngestionPipeline:
 
     def ingest_batch(self, sources: List[dict]) -> List[Optional[str]]:
         """
-        Ingest multiple sources
+        Ingest multiple sources without mutating caller input dictionaries.
 
         Args:
             sources: List of source dictionaries with 'type' and type-specific params
@@ -452,8 +456,9 @@ class IngestionPipeline:
         results: List[Optional[str]] = []
         for source in sources:
             try:
-                source_type = source.pop("type")
-                content = self.ingest(source_type, **source)
+                source_copy = dict(source)
+                source_type = source_copy.pop("type")
+                content = self.ingest(source_type, **source_copy)
                 results.append(content)
             except Exception as e:
                 logger.error(f"Failed to ingest source: {e}")

@@ -71,7 +71,7 @@ class MacroStep:
             "x": self.x,
             "y": self.y,
             "scroll_amount": self.scroll_amount,
-            "meta": self.meta,
+            "meta": dict(self.meta),
             "delay_jitter_ms": self.delay_jitter_ms,
         }
 
@@ -86,7 +86,7 @@ class MacroStep:
             x=data.get("x"),
             y=data.get("y"),
             scroll_amount=data.get("scroll_amount", 0),
-            meta=data.get("meta", {}),
+            meta=dict(data.get("meta") or {}),
             delay_jitter_ms=data.get("delay_jitter_ms", 0),
         )
 
@@ -326,6 +326,8 @@ class MacroManager:
             repeat=original.repeat,
             randomize_delay=original.randomize_delay,
             delay_jitter_ms=original.delay_jitter_ms,
+            max_repeat=original.max_repeat,
+            execution_timeout=original.execution_timeout,
             enabled=original.enabled,
             actions=[MacroAction.from_dict(a.to_dict()) for a in original.actions],
         )
@@ -365,6 +367,7 @@ class MacroManager:
         description: Optional[str] = None,
         actions: Optional[List[MacroAction]] = None,
         enabled: Optional[bool] = None,
+        steps: Optional[List[MacroStep]] = None,
     ) -> bool:
         """
         Update macro properties
@@ -375,6 +378,7 @@ class MacroManager:
             description: New description (optional)
             actions: New actions list (optional)
             enabled: New enabled state (optional)
+            steps: New steps list (optional)
 
         Returns:
             True if successful, False if not found
@@ -390,6 +394,8 @@ class MacroManager:
             macro.description = description
         if actions is not None:
             macro.actions = actions
+        if steps is not None:
+            macro.steps = steps
         if enabled is not None:
             macro.enabled = enabled
 
@@ -460,19 +466,25 @@ class MacroManager:
 
     def _migrate_actions_to_steps(self, macro: Macro):
         """Helper to convert legacy actions to steps"""
+        valid_step_types = {e.value for e in MacroStepType}
         for action in macro.actions:
-            # Simple mapping - this is a basic heuristic
-            step_type = MacroStepType.CUSTOM_COMMAND.value
-
-            # Map known legacy types to new step types
+            duration_ms = 0
+            key = None
             if action.action_type == MacroActionType.WAIT.value:
                 step_type = MacroStepType.DELAY.value
-            # Add other mappings as needed...
+                duration_ms = int(action.parameters.get("duration", 0) or 0)
+            elif action.action_type in valid_step_types:
+                step_type = action.action_type
+                if step_type == MacroStepType.SEND_MESSAGE.value:
+                    key = action.parameters.get("message")
+            else:
+                step_type = MacroStepType.CUSTOM_COMMAND.value
 
-            # Create step (best effort)
             step = MacroStep(
                 type=step_type,
-                meta={"legacy_action": action.action_type, "params": action.parameters},
+                key=key,
+                duration_ms=duration_ms,
+                meta={"legacy_action": action.action_type, "params": dict(action.parameters)},
             )
 
             # Handle delay_after by adding a separate delay step
@@ -622,15 +634,16 @@ class MacroManager:
             errors.append("Delay jitter cannot be negative")
 
         # Validate each step
+        valid_types = [e.value for e in MacroStepType]
         for i, step in enumerate(macro.steps):
-            valid_types = [e.value for e in MacroStepType]
             if step.type not in valid_types:
                 errors.append(f"Step {i+1}: Invalid step type '{step.type}'")
 
             # Validate step-specific parameters
-            if (
-                step.type == MacroStepType.KEY_PRESS.value
-                or step.type == MacroStepType.KEY_DOWN.value
+            if step.type in (
+                MacroStepType.KEY_PRESS.value,
+                MacroStepType.KEY_DOWN.value,
+                MacroStepType.KEY_UP.value,
             ):
                 if not step.key:
                     errors.append(f"Step {i+1}: KEY step requires key parameter")
@@ -645,9 +658,9 @@ class MacroManager:
                         f"Step {i+1}: MOUSE_CLICK requires valid button (left/right/middle)"
                     )
 
-            if step.type == MacroStepType.MOUSE_MOVE.value:
+            if step.type in (MacroStepType.MOUSE_MOVE.value, MacroStepType.MOUSE_SCROLL.value):
                 if step.x is None or step.y is None:
-                    errors.append(f"Step {i+1}: MOUSE_MOVE requires x and y coordinates")
+                    errors.append(f"Step {i+1}: {step.type.upper()} requires x and y coordinates")
 
             if step.type == MacroStepType.DELAY.value:
                 if step.duration_ms < 0:

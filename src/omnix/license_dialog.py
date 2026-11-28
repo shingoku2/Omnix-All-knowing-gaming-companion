@@ -72,9 +72,19 @@ class LicenseDialog(QDialog):
 
         if valid:
             # Save the key to config/keyring
-            from omnix.credential_store import CredentialStore
+            from omnix.credential_store import CredentialStore, CredentialStoreError
 
-            store = CredentialStore()
-            store.set_credential("omnix", "license_key", key)
+            store = getattr(self.validator, "credential_store", None) or CredentialStore()
+            try:
+                store.set_credential("omnix", "license_key", key)
+            except CredentialStoreError as exc:
+                self.status_label.setText(f"Activated (could not persist key: {exc})")
+                QMessageBox.warning(
+                    self,
+                    "Activated (Not Persisted)",
+                    f"License activated, but saving the key failed:\n{exc}",
+                )
+                self.accept()
+                return
             QMessageBox.information(self, "Activated", "License activated successfully!")
             self.accept()

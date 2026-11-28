@@ -48,11 +48,11 @@ class KnowledgeSource:
     def validate(self) -> bool:
         """Validate source has required fields based on type"""
         if self.type == "file":
-            return self.path is not None
+            return isinstance(self.path, str) and bool(self.path.strip())
         elif self.type == "url":
-            return self.url is not None
+            return isinstance(self.url, str) and bool(self.url.strip())
         elif self.type == "note":
-            return self.content is not None
+            return isinstance(self.content, str) and bool(self.content.strip())
         return False
 
 
@@ -87,6 +87,12 @@ class KnowledgePack:
         """Initialize timestamps if not provided"""
         if not all(isinstance(source, KnowledgeSource) for source in self.sources):
             raise TypeError("KnowledgePack sources must be KnowledgeSource instances")
+        for attr in ("created_at", "updated_at"):
+            value = getattr(self, attr)
+            if isinstance(value, str):
+                setattr(self, attr, datetime.fromisoformat(value))
+            elif value is None:
+                setattr(self, attr, datetime.now())
 
     def to_dict(self) -> Dict:
         """Convert to dictionary for JSON serialization"""

@@ -12,19 +12,14 @@ import os
 import threading
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
-from omnix.ai_router import AIRouter, get_router
+from omnix.ai_router import get_router
 from omnix.config import Config
-from omnix.knowledge_integration import (
-    KnowledgeIntegration,
-    get_knowledge_integration,
-)
+from omnix.knowledge_integration import get_knowledge_integration
 from omnix.providers import LLMProvider, ProviderError, get_provider
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
-
-from PyQt6.QtCore import QThread, pyqtSignal
 
 # Avoid circular imports
 if TYPE_CHECKING:
@@ -63,15 +58,17 @@ class AIAssistant:
             self.provider = provider or self.config.ai_provider or "ollama"
             # Initialize default provider instance
             try:
-                self.provider_instance = get_provider(self.config.get_ai_config())
+                ai_cfg = self.config.get_ai_config()
+                if isinstance(provider, str) and provider:
+                    ai_cfg["AI_PROVIDER"] = provider
+                self.provider_instance = get_provider(ai_cfg)
             except Exception as e:
                 logger.warning(f"Failed to initialize default provider: {e}")
-                # Fallback or placeholder? MockProvider could be useful here
                 self.provider_instance = None
 
         self.session_tokens = session_tokens or {}
         self.conversation_history: List[Dict[str, str]] = []
-        self.current_game: Optional[Dict[str, str]] = None
+        self.current_game: Optional[Dict[str, Any]] = None
         self.current_profile: Optional["GameProfile"] = None
         self.current_model: Optional[str] = None
         self._session_refresh_handler: Optional[Callable[[str, str, Dict[str, str]], None]] = None
@@ -137,7 +134,7 @@ class AIAssistant:
                 "Please check that Ollama is running and try again."
             )
 
-    def set_current_game(self, game_info: Optional[Dict[str, str]]):
+    def set_current_game(self, game_info: Optional[Dict[str, Any]]):
         """Set the current game context"""
         self.current_game = game_info
 
@@ -163,10 +160,9 @@ class AIAssistant:
             override_provider: Ignored (always uses Ollama)
         """
         self.current_profile = profile
-
-        # Update model from profile if specified
-        if profile.default_model:
-            self.current_model = profile.default_model
+        self.current_model = profile.default_model
+        if not self.current_game:
+            self.current_game = {"name": profile.display_name}
 
         # Thread-safe history update
         with self._history_lock:
@@ -246,13 +242,13 @@ Please start a game or tell me which game you'd like help with, and I'll provide
                 f"Trimmed conversation history to {len(self.conversation_history)} messages"
             )
 
-    def ask_question(self, question: str, game_context: Optional[str] = None) -> str:
+    def ask_question(self, question: str, game_context: Optional[Any] = None) -> str:
         """
         Ask a question about the current game
 
         Args:
             question: User's question
-            game_context: Optional additional context from web scraping
+            game_context: Optional additional context (string from web scraping, or game info dict)
 
         Returns:
             AI's response
@@ -288,19 +284,14 @@ Please start a game or tell me which game you'd like help with, and I'll provide
             if knowledge_context:
                 user_message = f"{knowledge_context}\n{user_message}"
 
-            # Add web scraping context if available
-            if game_context:
+            # Add additional string context if available (ignore redundant GameInfo dicts)
+            if isinstance(game_context, str) and game_context.strip():
                 user_message = (
                     f"{user_message}\n\nAdditional context from game resources:\n{game_context}"
                 )
 
-            # Thread-safe history modification
-            with self._history_lock:
-                # Add to conversation history
-                self.conversation_history.append({"role": "user", "content": user_message})
-
-                # Trim history if needed
-                self._trim_conversation_history()
+            if not self.provider_instance:
+                return "❌ AI Provider not initialized."
 
             # Get response using the provider instance
             try:
@@ -312,28 +303,27 @@ Please start a game or tell me which game you'd like help with, and I'll provide
                     ):
                         system_prompt = self.conversation_history[0]["content"]
 
-                if not self.provider_instance:
-                    return "❌ AI Provider not initialized."
-
                 response_content = self.provider_instance.generate_response(
                     system_prompt=system_prompt, user_prompt=user_message
                 )
 
-                # Extract content from response (it's already a string from generate_response)
-                content = str(response_content)
+                # Extract content from response (convert None to empty string)
+                content = "" if response_content is None else str(response_content)
 
-                # Add response to history only if it's not an error
+                # Record user turn and assistant response only on non-error answers
                 if not content.startswith(("⚠️", "❌")):
                     with self._history_lock:
+                        self.conversation_history.append({"role": "user", "content": user_message})
                         self.conversation_history.append({"role": "assistant", "content": content})
+                        self._trim_conversation_history()
 
-                # Log conversation to session logger
-                if self.current_profile:
-                    self.knowledge_integration.log_conversation(
-                        game_profile_id=self.current_profile.id,
-                        question=question,
-                        answer=content,
-                    )
+                    # Log conversation to session logger
+                    if self.current_profile:
+                        self.knowledge_integration.log_conversation(
+                            game_profile_id=self.current_profile.id,
+                            question=question,
+                            answer=content,
+                        )
 
                 return content
 
@@ -374,13 +364,19 @@ Please start a game or tell me which game you'd like help with, and I'll provide
 
         with self._history_lock:
             self.conversation_history = []
-            self._add_system_context(game_name)
+            if self.current_profile is not None:
+                self.conversation_history.append(
+                    {"role": "system", "content": self.current_profile.system_prompt}
+                )
+            else:
+                self._add_system_context(game_name)
 
         logger.info("Conversation history cleared")
 
     def get_conversation_summary(self) -> List[Dict[str, str]]:
         """Get conversation history without system messages"""
-        return [msg for msg in self.conversation_history if msg["role"] != "system"]
+        with self._history_lock:
+            return [msg for msg in self.conversation_history if msg["role"] != "system"]
 
 
 if __name__ == "__main__":

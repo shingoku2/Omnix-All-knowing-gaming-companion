@@ -41,11 +41,15 @@ class TestConnectionThread(QThread):
     def run(self):
         """Run connection test in background"""
         try:
+            if self.isInterruptionRequested():
+                return
             success, message = ProviderTester.test_ollama(self.base_url, timeout=self.timeout)
-            self.test_complete.emit(success, message)
+            if not self.isInterruptionRequested():
+                self.test_complete.emit(success, message)
         except Exception as e:
             logger.error(f"Connection test failed: {e}", exc_info=True)
-            self.test_complete.emit(False, f"Test failed: {str(e)}")
+            if not self.isInterruptionRequested():
+                self.test_complete.emit(False, f"Test failed: {str(e)}")
 
 
 class FetchModelsThread(QThread):
@@ -54,23 +58,59 @@ class FetchModelsThread(QThread):
     models_fetched = pyqtSignal(list)
     fetch_failed = pyqtSignal(str)
 
-    def __init__(self, base_url: str):
+    def __init__(self, base_url: str, timeout: float = 5.0):
         super().__init__()
         self.base_url = base_url
+        self.timeout = timeout
 
     def run(self):
         """Fetch models from Ollama"""
+        client = None
         try:
+            if self.isInterruptionRequested():
+                return
             import ollama
 
-            client = ollama.Client(host=self.base_url)
+            if self.isInterruptionRequested():
+                return
+            client = ollama.Client(host=self.base_url, timeout=self.timeout)
             models_response = client.list()
-            models = [m.get("name", "") for m in models_response.get("models", []) if m.get("name")]
-            self.models_fetched.emit(models)
+
+            if self.isInterruptionRequested():
+                return
+
+            raw_models = (
+                models_response.get("models", [])
+                if isinstance(models_response, dict)
+                else getattr(models_response, "models", [])
+            ) or []
+
+            models = []
+            for m in raw_models:
+                if isinstance(m, dict):
+                    name = m.get("name") or m.get("model") or ""
+                else:
+                    name = getattr(m, "model", "") or getattr(m, "name", "")
+                if name:
+                    models.append(name)
+
+            if not self.isInterruptionRequested():
+                self.models_fetched.emit(models)
         except ImportError:
-            self.fetch_failed.emit("Ollama library not installed")
+            if not self.isInterruptionRequested():
+                self.fetch_failed.emit("Ollama library not installed")
         except Exception as e:
-            self.fetch_failed.emit(str(e))
+            if not self.isInterruptionRequested():
+                self.fetch_failed.emit(str(e))
+        finally:
+            if client is not None:
+                http_client = getattr(client, "_client", None)
+                close_fn = getattr(http_client, "close", None) or getattr(client, "close", None)
+                if callable(close_fn):
+                    try:
+                        close_fn()
+                    except Exception:
+                        pass
 
 
 class SetupWizard(QDialog):
@@ -573,14 +613,24 @@ class SetupWizard(QDialog):
             logger.error(f"Setup failed: {e}", exc_info=True)
             QMessageBox.critical(self, "Setup Failed", f"Failed to save configuration:\n{str(e)}")
 
+    def _cleanup_threads(self):
+        """Gracefully interrupt and wait for background threads."""
+        for attr in ("test_thread", "fetch_thread"):
+            thread = getattr(self, attr, None)
+            if thread is not None and thread.isRunning():
+                thread.requestInterruption()
+                if not thread.wait(5000):
+                    thread.terminate()
+                    thread.wait(1000)
+
+    def done(self, result):
+        """Clean up threads when dialog finishes via accept/reject."""
+        self._cleanup_threads()
+        super().done(result)
+
     def closeEvent(self, event):
         """Clean up threads on close"""
-        if self.test_thread and self.test_thread.isRunning():
-            self.test_thread.terminate()
-            self.test_thread.wait(1000)
-        if self.fetch_thread and self.fetch_thread.isRunning():
-            self.fetch_thread.terminate()
-            self.fetch_thread.wait(1000)
+        self._cleanup_threads()
         super().closeEvent(event)
 
     def apply_theme(self):

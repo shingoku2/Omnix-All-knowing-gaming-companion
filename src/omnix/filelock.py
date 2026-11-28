@@ -21,26 +21,30 @@ class FileLock:
         self._fd: Optional[int] = None
 
     def acquire(self) -> None:
-        start_time = time.time()
+        start_time = time.monotonic()
         self.lock_file.parent.mkdir(parents=True, exist_ok=True)
 
         while True:
             try:
-                self._fd = os.open(self.lock_file, os.O_CREAT | os.O_EXCL | os.O_RDWR)
+                self._fd = os.open(self.lock_file, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
                 return
             except FileExistsError:
-                if self.timeout is not None and (time.time() - start_time) >= self.timeout:
+                if self.timeout is not None and (time.monotonic() - start_time) >= self.timeout:
                     raise TimeoutError(f"Timeout while waiting for lock {self.lock_file}")
                 time.sleep(self.delay)
 
     def release(self) -> None:
-        if self._fd is not None:
-            os.close(self._fd)
-            self._fd = None
+        if self._fd is None:
+            return
+        fd = self._fd
+        self._fd = None
         try:
-            self.lock_file.unlink()
-        except FileNotFoundError:
-            pass
+            os.close(fd)
+        finally:
+            try:
+                self.lock_file.unlink()
+            except FileNotFoundError:
+                pass
 
     def __enter__(self):
         self.acquire()

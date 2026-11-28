@@ -321,6 +321,22 @@ class AppAppearanceTab(QWidget):
         # Could refresh UI here if needed
         pass
 
+    @classmethod
+    def _clear_layout(cls, layout):
+        """Recursively remove and schedule deletion for all items in a layout."""
+        while layout.count():
+            child = layout.takeAt(0)
+            if child is None:
+                continue
+            widget = child.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+            else:
+                sub_layout = child.layout()
+                if sub_layout is not None:
+                    cls._clear_layout(sub_layout)
+
     def restore_defaults(self):
         """Restore all defaults."""
         reply = QMessageBox.question(
@@ -332,19 +348,19 @@ class AppAppearanceTab(QWidget):
 
         if reply == QMessageBox.StandardButton.Yes:
             self.theme_manager.reset_to_defaults()
-            # Rebuild UI with defaults - need to clear and recreate
-            while self.main_layout.count():
-                child = self.main_layout.takeAt(0)
-                if child is not None:
-                    widget = child.widget()
-                    if widget is not None:
-                        widget.deleteLater()
+            # Rebuild UI with defaults - recursively clear nested layouts and widgets
+            self._clear_layout(self.main_layout)
 
             self.init_ui()  # Rebuild UI with defaults
             self.theme_changed.emit()
             QMessageBox.information(
                 self, "Defaults Restored", "All theme settings have been restored to defaults."
             )
+
+    def closeEvent(self, event):
+        """Unregister theme callback when tab closes."""
+        self.theme_manager.remove_update_callback(self.on_theme_updated)
+        super().closeEvent(event)
 
     def apply_theme(self):
         """Apply current theme (triggers UI update)."""

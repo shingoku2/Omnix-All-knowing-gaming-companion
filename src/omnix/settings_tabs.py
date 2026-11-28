@@ -212,7 +212,11 @@ class KeybindingsTab(QWidget):
             is_valid, error_msg = self.keybind_manager.validate_keys(new_keys)
             if not is_valid:
                 self.conflict_label.setText(f"⚠ Invalid keys: {error_msg}")
-                item.setBackground(QColor("#ef4444"))
+                self.keybinds_table.blockSignals(True)
+                try:
+                    item.setBackground(QColor("#ef4444"))
+                finally:
+                    self.keybinds_table.blockSignals(False)
                 return
 
             # Check for conflicts
@@ -220,12 +224,20 @@ class KeybindingsTab(QWidget):
             if conflicts:
                 conflict_names = ", ".join([k.action for k in conflicts])
                 self.conflict_label.setText(f"⚠ Key combination conflicts with: {conflict_names}")
-                item.setBackground(QColor("#f59e0b"))
+                self.keybinds_table.blockSignals(True)
+                try:
+                    item.setBackground(QColor("#f59e0b"))
+                finally:
+                    self.keybinds_table.blockSignals(False)
                 return
 
             # Update keybind
             keybind.keys = new_keys
-            item.setBackground(QColor("#10b981"))
+            self.keybinds_table.blockSignals(True)
+            try:
+                item.setBackground(QColor("#10b981"))
+            finally:
+                self.keybinds_table.blockSignals(False)
             self.conflict_label.setText("")
 
         # Handle system-wide checkbox
@@ -516,10 +528,11 @@ class KeybindEditDialog(QDialog):
             if reply == QMessageBox.StandardButton.No:
                 return
 
-        # Check if this is a macro keybind (starts with "macro:")
-        if action.startswith("macro:"):
+        # Check if this is a macro keybind (supports both "macro:" from dropdown and "macro_" from existing bindings)
+        if action.startswith("macro:") or action.startswith("macro_"):
             # Extract macro ID
-            macro_id = action.replace("macro:", "").strip()
+            prefix = "macro:" if action.startswith("macro:") else "macro_"
+            macro_id = action[len(prefix) :].strip()
 
             # Verify the macro exists
             if self.macro_manager:
@@ -528,9 +541,15 @@ class KeybindEditDialog(QDialog):
                     QMessageBox.warning(self, "Invalid Macro", f"Macro '{macro_id}' not found.")
                     return
 
-                # Create a MacroKeybind
+                # Create a MacroKeybind preserving flags
+                game_profile_id = getattr(self.keybind, "game_profile_id", None)
                 self.macro_keybind = MacroKeybind(
-                    macro_id=macro_id, keys=keys, description=description
+                    macro_id=macro_id,
+                    keys=keys,
+                    description=description,
+                    enabled=enabled,
+                    system_wide=system_wide,
+                    game_profile_id=game_profile_id,
                 )
                 self.is_macro_keybind = True
             else:
@@ -635,10 +654,10 @@ class MacrosTab(QWidget):
         self.macros_list.clear()
         macros = self.macro_manager.get_all_macros()
 
-        # If no macros, load examples
+        # If no macros, load examples (load_examples populates the list itself)
         if not macros:
             self.load_examples(silent=True)
-            macros = self.macro_manager.get_all_macros()
+            return
 
         for macro in macros:
             item_text = f"{macro.name} - {len(macro.steps)} steps"
@@ -724,7 +743,7 @@ class MacrosTab(QWidget):
         """Load example macros"""
         for example in DEFAULT_MACROS:
             macro = self.macro_manager.create_macro(example["name"], example["description"])
-            macro.steps = example.get("steps", [])
+            macro.steps = [MacroStep.from_dict(s.to_dict()) for s in example.get("steps", [])]
 
         self.load_macros()
         self.emit_macros()
@@ -1008,7 +1027,11 @@ class MacroStepDialog(QDialog):
                     widget.deleteLater()
 
         # Add parameter inputs based on type
-        if step_type == MacroStepType.KEY_PRESS.value:
+        if step_type in (
+            MacroStepType.KEY_PRESS.value,
+            MacroStepType.KEY_DOWN.value,
+            MacroStepType.KEY_UP.value,
+        ):
             key_label = QLabel("Key:")
             self.params_layout.addWidget(key_label)
 
@@ -1085,7 +1108,11 @@ class MacroStepDialog(QDialog):
         y = None
         scroll_amount = 0
 
-        if step_type == MacroStepType.KEY_PRESS.value:
+        if step_type in (
+            MacroStepType.KEY_PRESS.value,
+            MacroStepType.KEY_DOWN.value,
+            MacroStepType.KEY_UP.value,
+        ):
             key = self.key_input.text().strip()
             if not key:
                 QMessageBox.warning(self, "Invalid Input", "Key cannot be empty.")

@@ -49,9 +49,21 @@ class GameProfile:
     @classmethod
     def from_dict(cls, data: Dict) -> "GameProfile":
         """Create profile from dictionary"""
-        return cls(**data)
+        valid_fields = {
+            "id",
+            "display_name",
+            "exe_names",
+            "system_prompt",
+            "default_provider",
+            "default_model",
+            "overlay_mode_default",
+            "extra_settings",
+            "is_builtin",
+        }
+        filtered = {k: v for k, v in data.items() if k in valid_fields}
+        return cls(**filtered)
 
-    def matches_executable(self, exe_name: str) -> bool:
+    def matches_executable(self, exe_name: Optional[str]) -> bool:
         """
         Check if this profile matches the given executable name.
 
@@ -61,6 +73,8 @@ class GameProfile:
         Returns:
             True if exe_name matches any in exe_names list
         """
+        if not exe_name:
+            return False
         exe_lower = exe_name.lower()
         return any(exe.lower() == exe_lower for exe in self.exe_names)
 
@@ -268,7 +282,11 @@ class GameProfileStore(BaseStore[GameProfile]):
 
     def __init__(self, config_dir: Optional[Path] = None):
         """Initialize profile store and load profiles"""
-        resolved_config = Path(config_dir) if config_dir else CONFIG_DIR
+        if config_dir:
+            resolved_config = Path(config_dir).expanduser()
+        else:
+            env_dir = os.getenv("OMNIX_CONFIG_DIR")
+            resolved_config = Path(env_dir).expanduser() if env_dir else CONFIG_DIR
         super().__init__("", config_dir=str(resolved_config))
         self.config_dir = resolved_config
         self.profiles_file = self.config_dir / "game_profiles.json"
@@ -278,9 +296,10 @@ class GameProfileStore(BaseStore[GameProfile]):
 
     def _load_profiles(self) -> None:
         """Load profiles from JSON file and populate with built-ins"""
-        # Start with built-in profiles
+        # Start with fresh copies of built-in profiles so mutating one store
+        # never corrupts BUILTIN_PROFILES across other instances.
         for profile in self.BUILTIN_PROFILES:
-            self.profiles[profile.id] = profile
+            self.profiles[profile.id] = GameProfile.from_dict(profile.to_dict())
 
         # Load custom profiles from file
         data = self._json_load(self.profiles_file)
@@ -290,6 +309,7 @@ class GameProfileStore(BaseStore[GameProfile]):
         for profile_data in data.get("profiles", []):
             try:
                 profile = GameProfile.from_dict(profile_data)
+                profile.is_builtin = False
             except Exception as exc:  # pragma: no cover
                 logger.error("Failed to load profile data %s: %s", profile_data, exc)
                 continue
@@ -298,7 +318,7 @@ class GameProfileStore(BaseStore[GameProfile]):
 
         logger.info("Loaded %s custom game profiles", len(self._custom_profile_ids))
 
-    def _save_to_disk(self) -> None:
+    def _save_to_disk(self) -> bool:
         """Save all custom profiles to JSON file"""
         custom_profiles = [
             self.profiles[pid].to_dict() for pid in self._custom_profile_ids if pid in self.profiles
@@ -306,16 +326,20 @@ class GameProfileStore(BaseStore[GameProfile]):
         payload = {"profiles": custom_profiles}
         if self._json_save(self.profiles_file, payload):
             logger.info("Saved %s custom game profiles", len(custom_profiles))
-        else:
-            logger.error("Failed to save game profiles to %s", self.profiles_file)
+            return True
+        logger.error("Failed to save game profiles to %s", self.profiles_file)
+        return False
 
     def get_profile_by_id(self, profile_id: str) -> Optional[GameProfile]:
         """Get a profile by its ID"""
         return self.profiles.get(profile_id)
 
-    def get_profile_by_executable(self, exe_name: str) -> GameProfile:
+    def get_profile_by_executable(self, exe_name: Optional[str]) -> GameProfile:
         """
         Find the profile matching the given executable name.
+
+        Custom profiles are checked before built-in profiles so duplicated
+        and customized profiles take precedence.
 
         Args:
             exe_name: Executable filename
@@ -323,11 +347,23 @@ class GameProfileStore(BaseStore[GameProfile]):
         Returns:
             Matching GameProfile or generic_game profile as fallback
         """
-        # Try exact matches first
-        for profile in self.profiles.values():
-            if profile.matches_executable(exe_name):
-                logger.debug(f"Matched executable '{exe_name}' to profile '{profile.id}'")
-                return profile
+        if exe_name:
+            # Check custom profiles first so user overrides/duplicates win
+            for pid in self._custom_profile_ids:
+                profile = self.profiles.get(pid)
+                if profile and profile.matches_executable(exe_name):
+                    logger.debug(
+                        f"Matched executable '{exe_name}' to custom profile '{profile.id}'"
+                    )
+                    return profile
+
+            # Then check built-in profiles
+            for pid, profile in self.profiles.items():
+                if pid in self._custom_profile_ids:
+                    continue
+                if profile.matches_executable(exe_name):
+                    logger.debug(f"Matched executable '{exe_name}' to profile '{profile.id}'")
+                    return profile
 
         # Fallback to generic game profile
         generic = self.profiles.get("generic_game")
@@ -336,7 +372,7 @@ class GameProfileStore(BaseStore[GameProfile]):
             return generic
 
         # Should never happen, but have a hardcoded fallback
-        logger.warning(f"No generic profile found, creating temporary fallback")
+        logger.warning("No generic profile found, creating temporary fallback")
         return GameProfile(
             id="fallback",
             display_name="Game",
@@ -374,9 +410,13 @@ class GameProfileStore(BaseStore[GameProfile]):
             )
             return False
 
+        profile.is_builtin = False
         self.profiles[profile.id] = profile
         self._custom_profile_ids.add(profile.id)
-        self._save_to_disk()
+        if not self._save_to_disk():
+            del self.profiles[profile.id]
+            self._custom_profile_ids.discard(profile.id)
+            return False
         logger.info(f"Created new game profile: {profile.id}")
         return True
 
@@ -399,8 +439,12 @@ class GameProfileStore(BaseStore[GameProfile]):
             logger.warning(f"Cannot update built-in profile '{profile.id}'")
             return False
 
+        previous = self.profiles[profile.id]
+        profile.is_builtin = False
         self.profiles[profile.id] = profile
-        self._save_to_disk()
+        if not self._save_to_disk():
+            self.profiles[profile.id] = previous
+            return False
         logger.info(f"Updated game profile: {profile.id}")
         return True
 
@@ -423,9 +467,13 @@ class GameProfileStore(BaseStore[GameProfile]):
             logger.warning(f"Cannot delete built-in profile '{profile_id}'")
             return False
 
+        previous = self.profiles[profile_id]
         del self.profiles[profile_id]
         self._custom_profile_ids.discard(profile_id)
-        self._save_to_disk()
+        if not self._save_to_disk():
+            self.profiles[profile_id] = previous
+            self._custom_profile_ids.add(profile_id)
+            return False
         logger.info(f"Deleted game profile: {profile_id}")
         return True
 

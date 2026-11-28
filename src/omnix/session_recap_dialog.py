@@ -80,6 +80,8 @@ class SessionRecapDialog(QDialog):
 
         self.coach = get_session_coach(config=self.config)
         self.session_logger = get_session_logger()
+        self.recap_worker = None
+        self.progress_worker = None
 
         self.setWindowTitle(f"Session Recap - {self.game_name}")
         self.setModal(False)  # Allow interaction with main window
@@ -191,6 +193,9 @@ class SessionRecapDialog(QDialog):
             self.session_text.setPlainText("No game profile selected")
             return
 
+        if self.recap_worker is not None and self.recap_worker.isRunning():
+            return
+
         self.session_text.setPlainText(
             "Generating session recap with AI...\n\nThis may take a few moments."
         )
@@ -216,6 +221,9 @@ class SessionRecapDialog(QDialog):
             self.progress_text.setPlainText("No game profile selected")
             return
 
+        if self.progress_worker is not None and self.progress_worker.isRunning():
+            return
+
         self.progress_text.setPlainText(
             "Generating progress summary with AI...\n\nThis may take a few moments."
         )
@@ -230,7 +238,7 @@ class SessionRecapDialog(QDialog):
 
         # Connect signals
         self.progress_worker.finished.connect(self.on_progress_recap_finished)
-        self.progress_worker.error.connect(self.on_recap_error)
+        self.progress_worker.error.connect(self.on_progress_error)
 
         # Start worker
         self.progress_worker.start()
@@ -246,6 +254,25 @@ class SessionRecapDialog(QDialog):
     def on_recap_error(self, error_msg):
         """Handle recap generation error"""
         self.session_text.setPlainText(f"Error: {error_msg}")
+
+    def on_progress_error(self, error_msg):
+        """Handle progress summary generation error"""
+        self.progress_text.setPlainText(f"Error: {error_msg}")
+
+    def _cleanup_workers(self):
+        for attr in ("recap_worker", "progress_worker"):
+            worker = getattr(self, attr, None)
+            if worker is not None and worker.isRunning():
+                worker.requestInterruption()
+                worker.wait(2000)
+
+    def done(self, result):
+        self._cleanup_workers()
+        super().done(result)
+
+    def closeEvent(self, event):
+        self._cleanup_workers()
+        super().closeEvent(event)
 
     def update_stats(self):
         """Update session statistics"""

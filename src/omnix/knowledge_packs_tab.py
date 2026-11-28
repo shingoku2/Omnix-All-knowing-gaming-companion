@@ -59,12 +59,13 @@ class IngestionWorker(QThread):
         """Run ingestion in background"""
         try:
             total_sources = len(self.pack.sources)
-            if total_sources == 0:
-                self.finished.emit(True, "No sources to ingest")
-                return
-
             failed_sources = []
+
             for i, source in enumerate(self.pack.sources):
+                if self.isInterruptionRequested():
+                    self.finished.emit(False, "Ingestion canceled")
+                    return
+
                 # Update progress
                 progress = int((i / total_sources) * 100)
                 self.progress.emit(progress, f"Processing {source.title}...")
@@ -86,6 +87,10 @@ class IngestionWorker(QThread):
                     logger.error(f"Failed to ingest {source.title}: {e}")
                     failed_sources.append(source.title)
 
+            if self.isInterruptionRequested():
+                self.finished.emit(False, "Ingestion canceled")
+                return
+
             # Cache the ingested text with the pack, in the same store the
             # index rebuilds from; otherwise later rebuilds find no content.
             if not self.index.knowledge_store.save_pack(self.pack):
@@ -94,12 +99,14 @@ class IngestionWorker(QThread):
                 )
                 return
 
-            # Index the pack
+            # Index the pack (also purges stale chunks when sources were removed)
             self.progress.emit(90, "Indexing knowledge pack...")
             self.index.add_pack(self.pack)
 
             self.progress.emit(100, "Complete!")
-            if failed_sources:
+            if total_sources == 0:
+                self.finished.emit(True, "No sources to ingest")
+            elif failed_sources:
                 indexed = total_sources - len(failed_sources)
                 self.finished.emit(
                     False,
@@ -374,6 +381,7 @@ class KnowledgePacksTab(QWidget):
         self.store = get_knowledge_pack_store()
         self.index = get_knowledge_index()
         self.profile_store = get_profile_store()
+        self.ingestion_worker = None
         self.setup_ui()
         self.refresh_pack_list()
 
@@ -406,6 +414,7 @@ class KnowledgePacksTab(QWidget):
         if header is not None:
             header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
             header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.setColumnHidden(5, True)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         layout.addWidget(self.table)
@@ -512,12 +521,17 @@ class KnowledgePacksTab(QWidget):
             QMessageBox.warning(self, "Error", "Failed to load pack")
             return
 
+        old_game_profile_id = pack.game_profile_id
         game_profiles = self.profile_store.list_profiles()
 
         dialog = KnowledgePackDialog(parent=self, pack=pack, game_profiles=game_profiles)
 
         if dialog.exec() == QDialog.DialogCode.Accepted:
             updated_pack = dialog.get_pack()
+
+            # If moved to a different game profile, purge stale chunks from old game index
+            if updated_pack.game_profile_id != old_game_profile_id:
+                self.index.remove_pack(pack.id, game_profile_id=old_game_profile_id)
 
             # Save pack
             self.store.save_pack(updated_pack)
@@ -547,7 +561,7 @@ class KnowledgePacksTab(QWidget):
             return
 
         # Remove old index
-        self.index.remove_pack(pack_id)
+        self.index.remove_pack(pack_id, game_profile_id=pack.game_profile_id)
 
         # Re-index
         self.run_ingestion(pack)
@@ -586,6 +600,14 @@ class KnowledgePacksTab(QWidget):
 
     def run_ingestion(self, pack):
         """Run ingestion in background with progress dialog"""
+        if self.ingestion_worker is not None and self.ingestion_worker.isRunning():
+            QMessageBox.information(
+                self,
+                "Ingestion In Progress",
+                "Another knowledge pack is currently being indexed. Please wait for it to finish.",
+            )
+            return
+
         # Create progress dialog
         progress = QProgressDialog("Ingesting knowledge sources...", "Cancel", 0, 100, self)
         progress.setWindowModality(Qt.WindowModality.WindowModal)
@@ -604,10 +626,11 @@ class KnowledgePacksTab(QWidget):
         worker.finished.connect(
             lambda success, msg: self.on_ingestion_finished(success, msg, progress)
         )
+        progress.canceled.connect(worker.requestInterruption)
 
         # Start worker
-        worker.start()
         self.ingestion_worker = worker  # Keep reference
+        worker.start()
 
     def on_ingestion_finished(self, success, message, progress_dialog):
         """Handle ingestion completion"""
@@ -617,3 +640,13 @@ class KnowledgePacksTab(QWidget):
             QMessageBox.information(self, "Success", message)
         else:
             QMessageBox.warning(self, "Ingestion Failed", message)
+
+    def cleanup_threads(self):
+        """Interrupt and wait for any running ingestion worker."""
+        if self.ingestion_worker is not None and self.ingestion_worker.isRunning():
+            self.ingestion_worker.requestInterruption()
+            self.ingestion_worker.wait(5000)
+
+    def closeEvent(self, event):
+        self.cleanup_threads()
+        super().closeEvent(event)

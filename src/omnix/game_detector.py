@@ -7,6 +7,7 @@ import logging
 import os
 import threading
 import time
+import weakref
 from typing import Dict, List, Optional, Set, Tuple
 
 import psutil  # type: ignore[import-untyped]
@@ -53,6 +54,7 @@ class GameDetector:
         self._last_process_scan = 0.0
         self._background_thread: Optional[threading.Thread] = None
         self._stop_background_scan = False
+        self._stop_event = threading.Event()
 
         # Start background scanning for better performance
         self._start_background_scan()
@@ -187,7 +189,12 @@ class GameDetector:
         try:
             proc_info: Dict[str, Optional[str]] = process.as_dict(attrs=["pid", "name", "exe"])
         except (psutil.NoSuchProcess, psutil.AccessDenied):
-            proc_info = {"pid": process.pid, "name": process.name(), "exe": None}
+            fallback_name = ""
+            try:
+                fallback_name = process.name() or ""
+            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                fallback_name = ""
+            proc_info = {"pid": process.pid, "name": fallback_name, "exe": None}
 
         exe_path = proc_info.get("exe") or ""
         process_name = proc_info.get("name") or ""
@@ -208,18 +215,32 @@ class GameDetector:
 
     def _start_background_scan(self) -> None:
         """Start background scanning thread for better performance"""
-        if self._background_thread is not None:
+        if self._background_thread is not None and self._background_thread.is_alive():
             return
+
+        self._stop_background_scan = False
+        self._stop_event.clear()
+        detector_ref = weakref.ref(self)
+        stop_event = self._stop_event
+        interval = self._BACKGROUND_SCAN_INTERVAL
 
         def background_scanner():
             """Background thread that periodically scans for game processes"""
-            while not self._stop_background_scan:
+            while not stop_event.is_set():
+                detector = detector_ref()
+                if detector is None or detector._stop_background_scan:
+                    break
                 try:
-                    self._update_process_cache()
-                    time.sleep(self._BACKGROUND_SCAN_INTERVAL)
+                    detector._update_process_cache()
                 except Exception as e:
                     logger.error(f"Background scan error: {e}", exc_info=True)
-                    time.sleep(1)  # Brief pause on error
+                    del detector
+                    if stop_event.wait(1.0):
+                        break
+                    continue
+                del detector
+                if stop_event.wait(interval):
+                    break
 
         self._background_thread = threading.Thread(
             target=background_scanner, daemon=True, name="GameDetector-BackgroundScan"
@@ -232,9 +253,10 @@ class GameDetector:
         try:
             current_time = time.time()
 
-            # Only update if enough time has passed since last scan
-            if current_time - self._last_process_scan < 1.0:  # 1 second minimum
-                return
+            with self._cache_lock:
+                # Only update if enough time has passed since last scan
+                if current_time - self._last_process_scan < 1.0:  # 1 second minimum
+                    return
 
             new_processes = set()
 
@@ -243,7 +265,7 @@ class GameDetector:
                 try:
                     proc_name = proc.info.get("name")
                     if proc_name:
-                        new_processes.add(proc_name.lower())
+                        new_processes.add(self._normalize_process_name(proc_name))
                 except (psutil.NoSuchProcess, psutil.AccessDenied):
                     continue
 
@@ -265,7 +287,7 @@ class GameDetector:
                     cached_time, cached_result = self._scan_cache[cache_key]
                     if current_time - cached_time < self._CACHE_DURATION:
                         logger.debug("Using cached game detection result")
-                        return cached_result
+                        return list(cached_result)
 
         return None
 
@@ -281,17 +303,16 @@ class GameDetector:
                 del self._scan_cache[oldest_key]
 
             cache_key = self._get_cache_key()
-            self._scan_cache[cache_key] = (current_time, result)
+            self._scan_cache[cache_key] = (current_time, list(result))
             self._last_cache_time = current_time
 
     def _get_cache_key(self) -> str:
         """Generate cache key based on current game list and system state"""
         try:
-            # Include game list hash and process count for cache invalidation
-            # Use frozenset of keys since dict values (lists) aren't hashable
-            games_hash = hash(frozenset(self.common_games.keys()))
-            process_count = len(self._running_processes_cache)
-            return f"{games_hash}:{process_count}"
+            with self._cache_lock:
+                games_hash = hash(frozenset(self.common_games.keys()))
+                procs_hash = hash(frozenset(self._running_processes_cache))
+            return f"{games_hash}:{procs_hash}"
         except Exception:
             # Fallback to simple key
             return "default"
@@ -305,26 +326,27 @@ class GameDetector:
 
         # Update process cache if needed
         current_time = time.time()
-        if current_time - self._last_process_scan > 2.0:  # 2 seconds
+        with self._cache_lock:
+            last_scan = self._last_process_scan
+        if current_time - last_scan > 2.0:  # 2 seconds
             self._update_process_cache()
 
         running_games: List[GameInfo] = []
         seen_games: Set[str] = set()
 
-        # Use cached process list if available
+        # Use cached process list and index snapshot
         with self._cache_lock:
             current_processes = self._running_processes_cache.copy()
+            process_index = dict(self._process_index)
 
         # Ensure we only fetch detailed process info once per scan if needed
-        detailed_procs_by_name = None
+        detailed_procs_by_name: Optional[Dict[str, List[psutil.Process]]] = None
 
         # Fast lookup using cached processes
         for process_name in current_processes:
-            game_name = self._process_index.get(process_name)
+            game_name = process_index.get(process_name)
             if not game_name or game_name in seen_games:
                 continue
-
-            seen_games.add(game_name)
 
             # Get detailed process info only when we have a match
             try:
@@ -334,10 +356,8 @@ class GameDetector:
                         try:
                             proc_name = proc.info.get("name")
                             if proc_name:
-                                proc_name_lower = proc_name.lower()
-                                if proc_name_lower not in detailed_procs_by_name:
-                                    detailed_procs_by_name[proc_name_lower] = []
-                                detailed_procs_by_name[proc_name_lower].append(proc)
+                                proc_name_norm = self._normalize_process_name(proc_name)
+                                detailed_procs_by_name.setdefault(proc_name_norm, []).append(proc)
                         except (psutil.NoSuchProcess, psutil.AccessDenied):
                             continue
 
@@ -345,6 +365,7 @@ class GameDetector:
                 matching_procs = detailed_procs_by_name.get(process_name, [])
                 if matching_procs:
                     running_games.append(self._build_game_info(matching_procs[0], game_name))
+                    seen_games.add(game_name)
             except Exception as e:
                 logger.error(f"Error getting process info for {game_name}: {e}", exc_info=True)
                 continue
@@ -356,13 +377,19 @@ class GameDetector:
     def stop_background_scan(self) -> None:
         """Stop the background scanning thread"""
         self._stop_background_scan = True
-        if self._background_thread and self._background_thread.is_alive():
-            self._background_thread.join(timeout=2.0)
+        self._stop_event.set()
+        thread = self._background_thread
+        if thread and thread.is_alive():
+            thread.join(timeout=2.0)
+        self._background_thread = None
         logger.debug("Stopped background game detection scanning")
 
     def __del__(self):
         """Cleanup when object is destroyed"""
-        self.stop_background_scan()
+        try:
+            self.stop_background_scan()
+        except Exception:
+            pass
 
     def add_custom_game(self, game_name: str, process_names: Optional[List[str]] = None) -> bool:
         """
@@ -376,43 +403,52 @@ class GameDetector:
             True if added successfully
         """
         try:
-            normalized_new_name = self._normalize_game_key(game_name)
-            existing_names = {
-                self._normalize_game_key(existing_name)
-                for existing_name in self.common_games.keys()
-            }
-
-            if normalized_new_name in existing_names:
-                logger.warning(f"Game {game_name} already exists")
+            if not game_name or not str(game_name).strip():
+                logger.warning("Cannot add custom game with empty name")
                 return False
 
-            process_names = list(process_names or [])
-            unique_processes = []
-            seen_processes = set()
-            duplicate_incoming = False
+            with self._cache_lock:
+                normalized_new_name = self._normalize_game_key(game_name)
+                existing_names = {
+                    self._normalize_game_key(existing_name)
+                    for existing_name in self.common_games.keys()
+                }
 
-            for process_name in process_names:
-                normalized_process = self._normalize_process_name(process_name)
-                if not normalized_process:
-                    continue
-                if normalized_process in seen_processes:
-                    duplicate_incoming = True
-                    continue
-                seen_processes.add(normalized_process)
-                if hasattr(self, "_process_index") and normalized_process in self._process_index:
-                    duplicate_incoming = True
-                    continue
-                unique_processes.append(process_name)
+                if normalized_new_name in existing_names:
+                    logger.warning(f"Game {game_name} already exists")
+                    return False
 
-            if not unique_processes and process_names:
-                logger.warning(
-                    "No unique process names provided; duplicate tracking prevented for %s",
-                    game_name,
-                )
-                return False
+                process_names = list(process_names or [])
+                unique_processes = []
+                seen_processes = set()
+                duplicate_incoming = False
 
-            self.common_games[game_name] = unique_processes
-            self._rebuild_process_index()
+                for process_name in process_names:
+                    normalized_process = self._normalize_process_name(process_name)
+                    if not normalized_process:
+                        continue
+                    if normalized_process in seen_processes:
+                        duplicate_incoming = True
+                        continue
+                    seen_processes.add(normalized_process)
+                    if (
+                        hasattr(self, "_process_index")
+                        and normalized_process in self._process_index
+                    ):
+                        duplicate_incoming = True
+                        continue
+                    unique_processes.append(process_name)
+
+                if not unique_processes and process_names:
+                    logger.warning(
+                        "No unique process names provided; duplicate tracking prevented for %s",
+                        game_name,
+                    )
+                    return False
+
+                self.common_games[game_name] = unique_processes
+                self._rebuild_process_index()
+                self._scan_cache.clear()
             if duplicate_incoming:
                 logger.info(
                     "Added custom game %s with filtered process list to avoid duplicates",

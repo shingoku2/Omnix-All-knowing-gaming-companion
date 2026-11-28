@@ -140,8 +140,27 @@ class GameWatcher(QObject):
                 if self.last_known_pid:
                     try:
                         proc = psutil.Process(self.last_known_pid)
-                        if proc.is_running():
-                            return proc.name()
+                        status = getattr(proc, "status", lambda: "")()
+                        is_zombie = status == getattr(psutil, "STATUS_ZOMBIE", "zombie")
+                        if proc.is_running() and not is_zombie:
+                            proc_name = proc.name()
+                            if proc_name and (
+                                (
+                                    self.active_game_exe
+                                    and proc_name.lower() == self.active_game_exe.lower()
+                                )
+                                or (
+                                    (
+                                        profile := self.profile_store.get_profile_by_executable(
+                                            proc_name
+                                        )
+                                    )
+                                    is not None
+                                    and profile.id != "generic_game"
+                                )
+                            ):
+                                return proc_name
+                        self.last_known_pid = None
                     except (psutil.NoSuchProcess, psutil.AccessDenied):
                         # Process died or access denied - clear cache
                         self.last_known_pid = None
@@ -149,13 +168,15 @@ class GameWatcher(QObject):
                 # Fallback: Full scan of all running processes
                 for proc in psutil.process_iter(["name", "pid"]):
                     try:
-                        exe_name = proc.info["name"]
+                        exe_name = proc.info.get("name")
+                        if not exe_name:
+                            continue
                         # Check if this process matches any known game
                         profile = self.profile_store.get_profile_by_executable(exe_name)
                         if profile and profile.id != "generic_game":
                             logger.debug(f"Found running game: {exe_name}")
                             # Cache PID for next check
-                            self.last_known_pid = proc.info["pid"]
+                            self.last_known_pid = proc.info.get("pid")
                             return exe_name
                     except (psutil.NoSuchProcess, psutil.AccessDenied, KeyError):
                         continue

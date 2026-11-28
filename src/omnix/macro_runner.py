@@ -124,8 +124,8 @@ class MacroRunner:
             except Exception:
                 logger.debug("pynput controllers unavailable at runtime; input simulation disabled")
 
-        if self.state == MacroExecutionState.RUNNING:
-            logger.warning("Macro already executing")
+        if self.state in (MacroExecutionState.RUNNING, MacroExecutionState.PAUSED):
+            logger.warning("Macro already executing or paused")
             return False
 
         # Validate repeat count against configured maximum (global or per-macro)
@@ -196,6 +196,7 @@ class MacroRunner:
 
     def _execute_macro_thread(self):
         """Execute macro in background thread"""
+        error_reported = False
         try:
             macro = self.current_macro
             if not macro:
@@ -210,6 +211,7 @@ class MacroRunner:
 
             # Track start time for timeout enforcement
             start_time = time.monotonic()
+            deadline = start_time + timeout_seconds
 
             # Execute macro 'repeat' times
             for repeat_count in range(macro.repeat):
@@ -222,6 +224,7 @@ class MacroRunner:
                     logger.error(error_msg)
                     if self.on_error:
                         self.on_error(error_msg)
+                        error_reported = True
                     self.state = MacroExecutionState.ERROR
                     return
 
@@ -235,7 +238,7 @@ class MacroRunner:
                 for step_idx, step in enumerate(macro.steps):
                     # Pausing doesn't suspend the safety deadline; the check
                     # below runs after the wait so an expired pause errors out.
-                    self._wait_while_paused(start_time + timeout_seconds)
+                    self._wait_while_paused(deadline)
 
                     # Check for timeout in inner loop too
                     elapsed_time = time.monotonic() - start_time
@@ -244,6 +247,7 @@ class MacroRunner:
                         logger.error(error_msg)
                         if self.on_error:
                             self.on_error(error_msg)
+                            error_reported = True
                         self.state = MacroExecutionState.ERROR
                         return
 
@@ -252,7 +256,7 @@ class MacroRunner:
                         break
 
                     try:
-                        self._execute_step(step)
+                        self._execute_step(step, deadline=deadline)
 
                         # Callback for each step
                         if self.on_step_executed:
@@ -262,7 +266,21 @@ class MacroRunner:
                         logger.error(f"Error executing step {step_idx + 1}: {e}")
                         if self.on_error:
                             self.on_error(f"Error in step {step_idx + 1}: {str(e)}")
+                            error_reported = True
                         raise
+
+                # Check if a long step inside the loop exceeded the deadline
+                elapsed_time = time.monotonic() - start_time
+                if self.state != MacroExecutionState.STOPPED and elapsed_time > timeout_seconds:
+                    error_msg = (
+                        f"Macro exceeded {timeout_seconds}s timeout (elapsed: {elapsed_time:.1f}s)"
+                    )
+                    logger.error(error_msg)
+                    if self.on_error:
+                        self.on_error(error_msg)
+                        error_reported = True
+                    self.state = MacroExecutionState.ERROR
+                    return
 
             if self.state == MacroExecutionState.STOPPED:
                 return
@@ -277,7 +295,7 @@ class MacroRunner:
         except Exception as e:
             self.state = MacroExecutionState.ERROR
             logger.error(f"Macro execution error: {e}")
-            if self.on_error:
+            if self.on_error and not error_reported:
                 self.on_error(f"Macro execution error: {str(e)}")
         finally:
             self._release_held_keys()
@@ -297,14 +315,17 @@ class MacroRunner:
                     logger.warning(f"Failed to release held key {key}: {e}")
         self._held_keys.clear()
 
-    def _interruptible_sleep(self, duration_sec: float):
+    def _interruptible_sleep(self, duration_sec: float, deadline: Optional[float] = None):
         """
-        Sleep for duration, but wake up immediately if stopped.
+        Sleep for duration, waking up immediately if stopped or if deadline expires.
 
         Args:
             duration_sec: Duration to sleep in seconds
+            deadline: Optional monotonic deadline timestamp
         """
-        end_time = time.monotonic() + duration_sec
+        end_time = time.monotonic() + max(0.0, duration_sec)
+        if deadline is not None:
+            end_time = min(end_time, deadline)
         while time.monotonic() < end_time:
             if self.state == MacroExecutionState.STOPPED:
                 return
@@ -313,18 +334,28 @@ class MacroRunner:
             if sleep_chunk > 0:
                 time.sleep(sleep_chunk)
 
-    def _execute_step(self, step: MacroStep):
+    def _execute_step(self, step: MacroStep, deadline: Optional[float] = None):
         """
         Execute a single macro step
 
         Args:
             step: MacroStep to execute
+            deadline: Optional monotonic execution timeout deadline
         """
-        # Add optional jitter to delays
+        # Add optional jitter to delays (respecting step jitter or macro-level jitter)
         delay = step.duration_ms if step.duration_ms > 0 else 0
-        if step.delay_jitter_ms > 0 and step.type == MacroStepType.DELAY.value:
-            jitter = secrets.randbelow(step.delay_jitter_ms + 1)
-            delay = step.duration_ms + jitter
+        if step.type == MacroStepType.DELAY.value:
+            jitter_max = step.delay_jitter_ms
+            if (
+                jitter_max <= 0
+                and self.current_macro is not None
+                and self.current_macro.randomize_delay
+                and self.current_macro.delay_jitter_ms > 0
+            ):
+                jitter_max = self.current_macro.delay_jitter_ms
+            if jitter_max > 0:
+                jitter = secrets.randbelow(jitter_max + 1)
+                delay = delay + jitter
 
         try:
             if step.type == MacroStepType.KEY_PRESS.value:
@@ -332,14 +363,14 @@ class MacroRunner:
                     raise ValueError("Key press step requires a key")
                 self._press_key(step.key)
                 if delay > 0:
-                    self._interruptible_sleep(delay / 1000.0)
+                    self._interruptible_sleep(delay / 1000.0, deadline=deadline)
 
             elif step.type == MacroStepType.KEY_DOWN.value:
                 if step.key is None:
                     raise ValueError("Key down step requires a key")
                 self._key_down(step.key)
                 if step.duration_ms > 0:
-                    self._interruptible_sleep(step.duration_ms / 1000.0)
+                    self._interruptible_sleep(step.duration_ms / 1000.0, deadline=deadline)
                     self._key_up(step.key)
 
             elif step.type == MacroStepType.KEY_UP.value:
@@ -352,31 +383,31 @@ class MacroRunner:
                     raise ValueError("Key sequence step requires text")
                 self._type_sequence(step.key)
                 if delay > 0:
-                    self._interruptible_sleep(delay / 1000.0)
+                    self._interruptible_sleep(delay / 1000.0, deadline=deadline)
 
             elif step.type == MacroStepType.MOUSE_MOVE.value:
                 if step.x is None or step.y is None:
                     raise ValueError("Mouse move step requires x and y coordinates")
                 self._move_mouse(step.x, step.y)
                 if delay > 0:
-                    self._interruptible_sleep(delay / 1000.0)
+                    self._interruptible_sleep(delay / 1000.0, deadline=deadline)
 
             elif step.type == MacroStepType.MOUSE_CLICK.value:
                 if step.button is None:
                     raise ValueError("Mouse click step requires a button")
                 self._click_mouse(step.button, step.x, step.y)
                 if delay > 0:
-                    self._interruptible_sleep(delay / 1000.0)
+                    self._interruptible_sleep(delay / 1000.0, deadline=deadline)
 
             elif step.type == MacroStepType.MOUSE_SCROLL.value:
                 if step.x is None or step.y is None:
                     raise ValueError("Mouse scroll step requires x and y coordinates")
                 self._scroll_mouse(step.x, step.y, step.scroll_amount)
                 if delay > 0:
-                    self._interruptible_sleep(delay / 1000.0)
+                    self._interruptible_sleep(delay / 1000.0, deadline=deadline)
 
             elif step.type == MacroStepType.DELAY.value:
-                self._interruptible_sleep(delay / 1000.0)
+                self._interruptible_sleep(delay / 1000.0, deadline=deadline)
 
             # Handle UI/legacy actions via the MacroManager
             elif self.macro_manager and step.type in self.macro_manager.action_handlers:
@@ -394,11 +425,13 @@ class MacroRunner:
 
                 # Apply delay if specified
                 if delay > 0:
-                    self._interruptible_sleep(delay / 1000.0)
+                    self._interruptible_sleep(delay / 1000.0, deadline=deadline)
 
-            # Handle unknown/unhandled step types
+            # Handle known UI actions without registered handlers
             elif step.type in [e.value for e in MacroStepType]:
                 logger.warning(f"Skipping unhandled legacy/UI action type: {step.type}")
+            else:
+                raise ValueError(f"Unknown macro step type: {step.type}")
 
         except Exception as e:
             logger.error(f"Error executing step {step.type}: {e}")
@@ -410,16 +443,22 @@ class MacroRunner:
             return
 
         keys = self._parse_key_combo(key_combo)
+        pressed: list = []
 
-        # Press all keys
-        for key in keys:
-            self.keyboard_controller.press(key)
-            time.sleep(0.01)  # Small delay between key press
-
-        # Release all keys in reverse order
-        for key in reversed(keys):
-            self.keyboard_controller.release(key)
-            time.sleep(0.01)
+        try:
+            # Press all keys
+            for key in keys:
+                self.keyboard_controller.press(key)
+                pressed.append(key)
+                time.sleep(0.01)  # Small delay between key press
+        finally:
+            # Always release every key that was successfully pressed
+            for key in reversed(pressed):
+                try:
+                    self.keyboard_controller.release(key)
+                    time.sleep(0.01)
+                except Exception as exc:
+                    logger.warning(f"Failed to release key {key}: {exc}")
 
     def _key_down(self, key_combo: str):
         """Press down a key without releasing"""

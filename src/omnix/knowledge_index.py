@@ -3,18 +3,19 @@ Knowledge Index Module
 Handles embedding generation and semantic search over knowledge packs
 """
 
+import contextlib
 import hashlib
 import json
 import logging
 import math
 import os
 import sqlite3
+import tempfile
 import threading
-from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from omnix.knowledge_pack import KnowledgePack, KnowledgeSource, RetrievedChunk
+from omnix.knowledge_pack import KnowledgePack, RetrievedChunk
 from omnix.knowledge_store import get_knowledge_pack_store
 
 logger = logging.getLogger(__name__)
@@ -189,6 +190,9 @@ class KnowledgeIndex:
         self._initialize_database()
 
         # Embedding provider
+        self._custom_embedding_provider = embedding_provider is not None and not isinstance(
+            embedding_provider, SimpleTFIDFEmbedding
+        )
         self.embedding_provider = embedding_provider or SimpleTFIDFEmbedding()
 
         # Knowledge store (with dependency injection for better testability)
@@ -203,8 +207,8 @@ class KnowledgeIndex:
         # {game_profile_id: {chunk_id: (text, source_id, pack_id, embedding, meta)}}
         self.index: Dict[str, Dict[str, Tuple[str, str, str, List[float], Dict]]] = {}
 
-        # Serializes rebuilds so overlapping ingestion workers can't replace
-        # the game index with an older store snapshot.
+        # Serializes rebuilds, removals, and queries so overlapping workers can't
+        # mutate the index or TF-IDF vocabulary mid-read.
         self._rebuild_lock = threading.RLock()
 
         # Load existing index
@@ -253,8 +257,8 @@ class KnowledgeIndex:
                 # Restore index
                 self.index = data.get("index", {})
 
-                # Restore embedding provider if present
-                if data.get("embedding_provider"):
+                # Restore embedding provider if present and no custom provider was injected
+                if data.get("embedding_provider") and not self._custom_embedding_provider:
                     provider_data = data["embedding_provider"]
                     if provider_data.get("type") == "SimpleTFIDFEmbedding":
                         self.embedding_provider = SimpleTFIDFEmbedding.from_dict(provider_data)
@@ -279,29 +283,30 @@ class KnowledgeIndex:
 
     def _initialize_database(self) -> None:
         """Create the durable chunk store and its built-in full-text index."""
-        with self._connect() as connection:
-            connection.executescript("""
-                CREATE TABLE IF NOT EXISTS chunks (
-                    chunk_id TEXT PRIMARY KEY,
-                    game_profile_id TEXT NOT NULL,
-                    source_id TEXT NOT NULL,
-                    pack_id TEXT NOT NULL,
-                    content TEXT NOT NULL,
-                    embedding_json TEXT NOT NULL,
-                    metadata_json TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS chunks_game_idx ON chunks(game_profile_id);
-                CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
-                    chunk_id UNINDEXED,
-                    game_profile_id UNINDEXED,
-                    content,
-                    tokenize='unicode61'
-                );
-                """)
+        with contextlib.closing(self._connect()) as connection:
+            with connection:
+                connection.executescript("""
+                    CREATE TABLE IF NOT EXISTS chunks (
+                        chunk_id TEXT PRIMARY KEY,
+                        game_profile_id TEXT NOT NULL,
+                        source_id TEXT NOT NULL,
+                        pack_id TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        embedding_json TEXT NOT NULL,
+                        metadata_json TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS chunks_game_idx ON chunks(game_profile_id);
+                    CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
+                        chunk_id UNINDEXED,
+                        game_profile_id UNINDEXED,
+                        content,
+                        tokenize='unicode61'
+                    );
+                    """)
 
     def _load_chunks_from_database(self) -> None:
         """Recover the in-memory index from SQLite when legacy JSON is absent."""
-        with self._connect() as connection:
+        with contextlib.closing(self._connect()) as connection:
             rows = connection.execute(
                 "SELECT chunk_id, game_profile_id, source_id, pack_id, content, "
                 "embedding_json, metadata_json FROM chunks"
@@ -314,6 +319,20 @@ class KnowledgeIndex:
                 json.loads(embedding),
                 json.loads(metadata),
             )
+        # Refit local TF-IDF vocabulary on recovered chunks so query vectors match stored dims
+        if isinstance(self.embedding_provider, SimpleTFIDFEmbedding) and rows:
+            texts = [entry[0] for chunks in self.index.values() for entry in chunks.values()]
+            if texts:
+                self.embedding_provider.fit(texts)
+                for chunks in self.index.values():
+                    for cid, (text, source_id, pack_id, _, meta) in list(chunks.items()):
+                        chunks[cid] = (
+                            text,
+                            source_id,
+                            pack_id,
+                            self.embedding_provider.generate_embedding(text),
+                            meta,
+                        )
 
     def _sync_database(self) -> None:
         rows = []
@@ -330,17 +349,19 @@ class KnowledgeIndex:
                         json.dumps(metadata),
                     )
                 )
-        with self._connect() as connection:
-            connection.execute("DELETE FROM chunks")
-            connection.execute("DELETE FROM chunks_fts")
-            connection.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
-            connection.executemany(
-                "INSERT INTO chunks_fts(chunk_id, game_profile_id, content) VALUES (?, ?, ?)",
-                [(row[0], row[1], row[4]) for row in rows],
-            )
+        with contextlib.closing(self._connect()) as connection:
+            with connection:
+                connection.execute("DELETE FROM chunks")
+                connection.execute("DELETE FROM chunks_fts")
+                connection.executemany("INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+                connection.executemany(
+                    "INSERT INTO chunks_fts(chunk_id, game_profile_id, content) VALUES (?, ?, ?)",
+                    [(row[0], row[1], row[4]) for row in rows],
+                )
 
     def _save_index(self) -> None:
-        """Save index AND embedding model to disk (JSON format)"""
+        """Save index AND embedding model to disk (JSON format, atomic write)"""
+        temp_path: Optional[Path] = None
         try:
             data = {
                 "index": self.index,
@@ -351,12 +372,24 @@ class KnowledgeIndex:
                     else None
                 ),
             }
-            with open(self.index_file, "w", encoding="utf-8") as f:
+            with tempfile.NamedTemporaryFile(
+                "w", delete=False, dir=self.index_dir, encoding="utf-8", suffix=".tmp"
+            ) as f:
+                temp_path = Path(f.name)
                 json.dump(data, f, indent=2)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, self.index_file)
             self._sync_database()
             logger.info("Saved knowledge index and model to disk (JSON)")
         except Exception as e:
             logger.error(f"Failed to save index: {e}")
+        finally:
+            if temp_path is not None and temp_path.exists():
+                try:
+                    temp_path.unlink()
+                except OSError:
+                    pass
 
     def _chunk_text(self, text: str, chunk_size: int = 500, overlap: int = 50) -> List[str]:
         """
@@ -444,7 +477,8 @@ class KnowledgeIndex:
     ) -> None:
         """
         Rebuild the entire index for a game profile.
-        This ensures TF-IDF is calculated correctly across ALL packs for the game.
+        This ensures TF-IDF is calculated correctly across ALL indexed packs so
+        multi-game indexes always share a consistent embedding vocabulary.
 
         Args:
             game_profile_id: Game profile ID to rebuild index for
@@ -463,7 +497,7 @@ class KnowledgeIndex:
 
         if not all_packs:
             logger.warning(f"No packs found for game profile: {game_profile_id}")
-            if exclude_pack_id is not None and game_profile_id in self.index:
+            if game_profile_id in self.index:
                 del self.index[game_profile_id]
                 self._save_index()
             return
@@ -473,25 +507,46 @@ class KnowledgeIndex:
             del self.index[game_profile_id]
         self.index[game_profile_id] = {}
 
-        # Collect all texts from all packs for corpus-wide TF-IDF
-        all_texts = []
+        # Collect chunks for this game plus existing chunks from other games
+        # so the shared TF-IDF vocabulary stays aligned across every game profile.
+        other_game_texts = [
+            entry[0]
+            for other_gid, chunks in self.index.items()
+            if other_gid != game_profile_id
+            for entry in chunks.values()
+        ]
+        game_texts = []
         for pack in all_packs.values():
             if not pack.enabled:
                 continue
             for source in pack.sources:
                 if source.content:
-                    # Chunk the text for TF-IDF fitting
                     chunks = self._chunk_text(source.content)
-                    all_texts.extend(chunks)
+                    game_texts.extend(chunks)
 
-        # Fit TF-IDF on entire corpus for this game
+        all_texts = other_game_texts + game_texts
+
+        # Fit TF-IDF on entire corpus across all indexed games
         if isinstance(self.embedding_provider, SimpleTFIDFEmbedding) and all_texts:
             logger.info(
                 f"Fitting TF-IDF model on {len(all_texts)} chunks from {len(all_packs)} packs"
             )
             self.embedding_provider.fit(all_texts)
 
-        # Now index each pack
+            # Re-embed other games' stored chunks so their vector dimensions match
+            for other_gid, other_chunks in self.index.items():
+                if other_gid == game_profile_id:
+                    continue
+                for cid, (text, source_id, pack_id, _, meta) in list(other_chunks.items()):
+                    other_chunks[cid] = (
+                        text,
+                        source_id,
+                        pack_id,
+                        self.embedding_provider.generate_embedding(text),
+                        meta,
+                    )
+
+        # Now index each pack for the target game
         for pack in all_packs.values():
             if not pack.enabled:
                 logger.info(f"Skipping disabled pack: {pack.name}")
@@ -565,33 +620,39 @@ class KnowledgeIndex:
             pack_id: ID of pack to remove
             game_profile_id: Optional game profile ID to rebuild. If None, searches all games.
         """
-        removed_count = 0
-        affected_games = set()
+        with self._rebuild_lock:
+            removed_count = 0
+            affected_games = set()
 
-        # Find and remove chunks from this pack
-        for gp_id in list(self.index.keys()):
-            # Remove all chunks from this pack
-            chunks_to_remove = [
-                chunk_id
-                for chunk_id, (_, _, pid, _, _) in self.index[gp_id].items()
-                if pid == pack_id
-            ]
+            target_games = (
+                [game_profile_id]
+                if game_profile_id is not None and game_profile_id in self.index
+                else list(self.index.keys())
+            )
 
-            if chunks_to_remove:
-                for chunk_id in chunks_to_remove:
-                    del self.index[gp_id][chunk_id]
-                    removed_count += 1
-                affected_games.add(gp_id)
+            # Find and remove chunks from this pack
+            for gp_id in target_games:
+                chunks_to_remove = [
+                    chunk_id
+                    for chunk_id, (_, _, pid, _, _) in self.index[gp_id].items()
+                    if pid == pack_id
+                ]
 
-        logger.info(f"Removed {removed_count} chunks for pack '{pack_id}'")
+                if chunks_to_remove:
+                    for chunk_id in chunks_to_remove:
+                        del self.index[gp_id][chunk_id]
+                        removed_count += 1
+                    affected_games.add(gp_id)
 
-        # Rebuild index for affected games to recalculate TF-IDF
-        for gp_id in affected_games:
-            logger.info(f"Rebuilding index for game '{gp_id}' after pack removal")
-            self.rebuild_index_for_game(gp_id, exclude_pack_id=pack_id)
+            logger.info(f"Removed {removed_count} chunks for pack '{pack_id}'")
 
-        # Save index
-        self._save_index()
+            # Rebuild index for affected games to recalculate TF-IDF
+            for gp_id in affected_games:
+                logger.info(f"Rebuilding index for game '{gp_id}' after pack removal")
+                self._rebuild_index_for_game(gp_id, exclude_pack_id=pack_id)
+
+            if affected_games:
+                self._save_index()
 
     def query(self, game_profile_id: str, question: str, top_k: int = 5) -> List[RetrievedChunk]:
         """
@@ -605,25 +666,31 @@ class KnowledgeIndex:
         Returns:
             List of RetrievedChunk objects, sorted by relevance
         """
-        if game_profile_id not in self.index:
-            logger.debug(f"No index found for game profile: {game_profile_id}")
+        if top_k <= 0:
             return []
 
-        # Generate query embedding
-        query_embedding = self.embedding_provider.generate_embedding(question)
+        with self._rebuild_lock:
+            if game_profile_id not in self.index:
+                logger.debug(f"No index found for game profile: {game_profile_id}")
+                return []
 
-        candidate_ids = self._full_text_candidates(game_profile_id, question, max(top_k * 8, 40))
+            # Generate query embedding
+            query_embedding = self.embedding_provider.generate_embedding(question)
 
-        # Score the lexical candidates semantically. If FTS finds no match, score
-        # the whole game index so natural-language similarity remains available.
-        scores = []
-        for chunk_id, (text, source_id, pack_id, embedding, meta) in self.index[
-            game_profile_id
-        ].items():
-            if candidate_ids and chunk_id not in candidate_ids:
-                continue
-            score = self._cosine_similarity(query_embedding, embedding)
-            scores.append((score, text, source_id, meta))
+            candidate_ids = self._full_text_candidates(
+                game_profile_id, question, max(top_k * 8, 40)
+            )
+
+            # Score the lexical candidates semantically. If FTS finds no match, score
+            # the whole game index so natural-language similarity remains available.
+            scores = []
+            for chunk_id, (text, source_id, pack_id, embedding, meta) in self.index[
+                game_profile_id
+            ].items():
+                if candidate_ids and chunk_id not in candidate_ids:
+                    continue
+                score = self._cosine_similarity(query_embedding, embedding)
+                scores.append((score, text, source_id, meta))
 
         # Sort by score (descending)
         scores.sort(reverse=True, key=lambda x: x[0])
@@ -652,7 +719,7 @@ class KnowledgeIndex:
         if not expression:
             return set()
         try:
-            with self._connect() as connection:
+            with contextlib.closing(self._connect()) as connection:
                 rows = connection.execute(
                     "SELECT chunk_id FROM chunks_fts WHERE chunks_fts MATCH ? "
                     "AND game_profile_id = ? ORDER BY rank LIMIT ?",
@@ -665,13 +732,15 @@ class KnowledgeIndex:
 
     def get_stats(self) -> Dict:
         """Get statistics about the index"""
-        total_chunks = sum(len(chunks) for chunks in self.index.values())
-        game_profiles = list(self.index.keys())
+        with self._rebuild_lock:
+            total_chunks = sum(len(chunks) for chunks in self.index.values())
+            game_profiles = list(self.index.keys())
+            provider_name = type(self.embedding_provider).__name__
 
         return {
             "total_chunks": total_chunks,
             "game_profiles": game_profiles,
-            "embedding_provider": type(self.embedding_provider).__name__,
+            "embedding_provider": provider_name,
             "storage_backend": "sqlite-fts5",
         }
 

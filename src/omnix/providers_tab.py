@@ -39,11 +39,15 @@ class TestConnectionThread(QThread):
     def run(self):
         """Run connection test in background"""
         try:
+            if self.isInterruptionRequested():
+                return
             success, message = ProviderTester.test_ollama(self.base_url, timeout=self.timeout)
-            self.test_complete.emit(success, message)
+            if not self.isInterruptionRequested():
+                self.test_complete.emit(success, message)
         except Exception as e:
             logger.error(f"Connection test failed: {e}", exc_info=True)
-            self.test_complete.emit(False, f"Test failed: {str(e)}")
+            if not self.isInterruptionRequested():
+                self.test_complete.emit(False, f"Test failed: {str(e)}")
 
 
 class FetchModelsThread(QThread):
@@ -52,17 +56,26 @@ class FetchModelsThread(QThread):
     models_fetched = pyqtSignal(list)
     fetch_failed = pyqtSignal(str)
 
-    def __init__(self, base_url: str):
+    def __init__(self, base_url: str, timeout: float = 5.0):
         super().__init__()
         self.base_url = base_url
+        self.timeout = timeout
 
     def run(self):
         """Fetch models from Ollama"""
+        client = None
         try:
+            if self.isInterruptionRequested():
+                return
             import ollama
 
-            client = ollama.Client(host=self.base_url)
+            if self.isInterruptionRequested():
+                return
+            client = ollama.Client(host=self.base_url, timeout=self.timeout)
             models_response = client.list()
+
+            if self.isInterruptionRequested():
+                return
 
             # Support both the older dict-shaped response and the current
             # ollama library's ListResponse/Model pydantic objects.
@@ -70,7 +83,7 @@ class FetchModelsThread(QThread):
                 models_response.get("models", [])
                 if isinstance(models_response, dict)
                 else getattr(models_response, "models", [])
-            )
+            ) or []
 
             models = []
             for m in raw_models:
@@ -81,12 +94,24 @@ class FetchModelsThread(QThread):
                 if name:
                     models.append(name)
 
-            self.models_fetched.emit(models)
+            if not self.isInterruptionRequested():
+                self.models_fetched.emit(models)
         except ImportError:
-            self.fetch_failed.emit("Ollama library not installed. Run: pip install ollama")
+            if not self.isInterruptionRequested():
+                self.fetch_failed.emit("Ollama library not installed. Run: pip install ollama")
         except Exception as e:
             logger.warning(f"Failed to fetch models: {e}")
-            self.fetch_failed.emit(str(e))
+            if not self.isInterruptionRequested():
+                self.fetch_failed.emit(str(e))
+        finally:
+            if client is not None:
+                http_client = getattr(client, "_client", None)
+                close_fn = getattr(http_client, "close", None) or getattr(client, "close", None)
+                if callable(close_fn):
+                    try:
+                        close_fn()
+                    except Exception:
+                        pass
 
 
 class ProvidersTab(QWidget):
@@ -419,8 +444,8 @@ class ProvidersTab(QWidget):
 
         # Stop any existing test
         if self.test_thread and self.test_thread.isRunning():
-            self.test_thread.terminate()
-            self.test_thread.wait(1000)
+            self.test_thread.requestInterruption()
+            self.test_thread.wait(2000)
 
         self.test_thread = TestConnectionThread(base_url)
         self.test_thread.test_complete.connect(self.on_test_complete)
@@ -450,8 +475,8 @@ class ProvidersTab(QWidget):
 
         # Stop any existing fetch
         if self.fetch_thread and self.fetch_thread.isRunning():
-            self.fetch_thread.terminate()
-            self.fetch_thread.wait(1000)
+            self.fetch_thread.requestInterruption()
+            self.fetch_thread.wait(2000)
 
         self.fetch_thread = FetchModelsThread(base_url)
         self.fetch_thread.models_fetched.connect(self.on_models_fetched)
@@ -493,12 +518,17 @@ class ProvidersTab(QWidget):
         self.refresh_btn.setEnabled(True)
         self.refresh_btn.setText("🔄 Refresh Models")
 
+    def cleanup_threads(self):
+        """Gracefully interrupt and wait for background worker threads."""
+        for attr in ("test_thread", "fetch_thread"):
+            thread = getattr(self, attr, None)
+            if thread is not None and thread.isRunning():
+                thread.requestInterruption()
+                if not thread.wait(5000):
+                    thread.terminate()
+                    thread.wait(1000)
+
     def closeEvent(self, event):
         """Clean up threads on close"""
-        if self.test_thread and self.test_thread.isRunning():
-            self.test_thread.terminate()
-            self.test_thread.wait(1000)
-        if self.fetch_thread and self.fetch_thread.isRunning():
-            self.fetch_thread.terminate()
-            self.fetch_thread.wait(1000)
+        self.cleanup_threads()
         super().closeEvent(event)

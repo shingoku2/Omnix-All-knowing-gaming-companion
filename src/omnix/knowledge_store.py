@@ -40,8 +40,10 @@ class KnowledgePackStore(BaseStore[KnowledgePack]):
         Returns:
             True if successful, False otherwise
         """
+        pack_file = self._safe_item_path(self.packs_dir, pack.id)
+        if pack_file is None:
+            return False
         pack.updated_at = datetime.now()
-        pack_file = self.packs_dir / f"{pack.id}.json"
         if self._json_save(pack_file, pack.to_dict()):
             logger.info("Saved knowledge pack: %s (ID: %s)", pack.name, pack.id)
             return True
@@ -59,7 +61,9 @@ class KnowledgePackStore(BaseStore[KnowledgePack]):
         Returns:
             KnowledgePack object or None if not found
         """
-        pack_file = self.packs_dir / f"{pack_id}.json"
+        pack_file = self._safe_item_path(self.packs_dir, pack_id)
+        if pack_file is None:
+            return None
         data = self._json_load(pack_file)
         if not data:
             logger.warning("Knowledge pack file not found: %s", pack_id)
@@ -83,7 +87,9 @@ class KnowledgePackStore(BaseStore[KnowledgePack]):
         Returns:
             True if successful, False otherwise
         """
-        pack_file = self.packs_dir / f"{pack_id}.json"
+        pack_file = self._safe_item_path(self.packs_dir, pack_id)
+        if pack_file is None:
+            return False
         if self._delete_file(pack_file):
             logger.info("Deleted knowledge pack file: %s", pack_id)
             return True
