@@ -1,6 +1,6 @@
 # Omnix 3.0 context
 
-- Runtime: Python 3.11+, PyQt6, Ollama.
+- Runtime: Python 3.11.5+, PyQt6, Ollama.
 - Package: `src/omnix`; entry point: `omnix.__main__:main`.
 - UI: native PyQt6 only in this repository. The Rust/Tauri edition is maintained
   separately at https://github.com/shingoku2/Omnix-Tauri.

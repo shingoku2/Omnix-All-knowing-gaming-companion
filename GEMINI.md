@@ -1,6 +1,6 @@
 # Omnix contributor context
 
-Follow [AGENTS.md](AGENTS.md). This repository is the Python 3.11+ and PyQt6
+Follow [AGENTS.md](AGENTS.md). This repository is the Python 3.11.5+ and PyQt6
 desktop application packaged under `src/omnix`. The Rust/Tauri edition lives in
 [Omnix Tauri](https://github.com/shingoku2/Omnix-Tauri); keep its code there.
 

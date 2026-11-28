@@ -1,6 +1,6 @@
 # Testing Guide for Omnix 3.0
 
-The active runtime is Python 3.11+ and the installable `omnix` package. Install
+The active runtime is Python 3.11.5+ and the installable `omnix` package. Install
 with `python -m pip install --upgrade "setuptools>=83" ".[dev,build]"`; use
 `--cov=omnix` for coverage. Ubuntu/Debian hosts also need `libegl1` before
 PyQt6 can load in headless mode.

@@ -231,7 +231,7 @@ STAGING_DIR=/tmp/test_staging ./scripts/deploy_staging.sh
 ## Dependencies
 
 ### verify_ci.py
-- Python 3.11+
+- Python 3.11.5+
 - pytest (optional, for test execution)
 - flake8 (optional, for linting check)
 - gh CLI (optional, for workflow status)
@@ -239,7 +239,7 @@ STAGING_DIR=/tmp/test_staging ./scripts/deploy_staging.sh
 ### deploy_staging.sh
 - bash 4.0+
 - rsync
-- Python 3.11+
+- Python 3.11.5+
 - git
 
 ---

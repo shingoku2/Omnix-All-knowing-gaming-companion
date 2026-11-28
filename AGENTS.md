@@ -9,7 +9,7 @@
 **Package run:** `python -m omnix` | **Desktop build:** `pyinstaller GamingAIAssistant.spec --clean --noconfirm`
 
 ## Code Style & Architecture
-**Python 3.11+:** 4-space indent, type hints preferred, Black (100 chars), isort (profile=black), flake8 (127 chars, ignore E203)
+**Python 3.11.5+:** 4-space indent, type hints preferred, Black (100 chars), isort (profile=black), flake8 (127 chars, ignore E203)
 **Imports:** `from omnix.module import X` (never circular imports)
 **Architecture:** Strict layered design - GUI (PyQt6) → Business Logic → Data/Integration → Persistence  
 **UI Components:** Use `src/omnix/ui/tokens.py` colors/spacing, reusable components in `src/omnix/ui/components/`

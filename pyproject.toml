@@ -24,6 +24,8 @@ dependencies = [
     "PyQt6>=6.11.0",
     "python-dotenv>=1.2.3",
     "requests>=2.34.2",
+    # beautifulsoup4 dependency; 4.x carries CVE fixes and needs Python 3.11.5+.
+    "soupsieve>=4.0.0",
     "pywin32>=312; platform_system == 'Windows'",
 ]
 

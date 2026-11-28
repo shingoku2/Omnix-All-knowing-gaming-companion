@@ -1,7 +1,7 @@
 # Omnix contributor context
 
 Follow [AGENTS.md](AGENTS.md). This repository's canonical 3.0 application is
-the Python 3.11+ PyQt6 package in `src/omnix`. Keep Tauri code in the separate
+the Python 3.11.5+ PyQt6 package in `src/omnix`. Keep Tauri code in the separate
 [Omnix Tauri](https://github.com/shingoku2/Omnix-Tauri) repository and do not
 recreate it here. Do not add flat `src.<module>` imports.
 
