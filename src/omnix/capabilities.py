@@ -57,7 +57,7 @@ def detect_desktop_capabilities(
         display = session or "x11"
     else:
         return DesktopCapabilities(
-            system=platform.system() or "Unknown",
+            system=(platform.system() if system is None else system) or "Unknown",
             session_type=session or "unknown",
             automation=AutomationSupport.UNAVAILABLE,
             global_hotkeys=False,

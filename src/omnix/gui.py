@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import html
 import logging
+import os
 import sys
+from pathlib import Path
 from typing import Dict, Optional
 
 import psutil  # type: ignore[import-untyped]
@@ -33,6 +35,7 @@ from PyQt6.QtWidgets import (
 from omnix.capabilities import detect_desktop_capabilities
 from omnix.config import Config
 from omnix.credential_store import CredentialStore
+from omnix.game_profile import GameProfileStore
 from omnix.keybind_manager import KeybindManager
 from omnix.macro_manager import MacroManager
 from omnix.providers_tab import FetchModelsThread
@@ -69,7 +72,8 @@ class AIWorkerThread(QThread):
                 self.finished.emit(response or "")
         except Exception as exc:
             logger.exception("AI worker failed")
-            self.error.emit(str(exc))
+            if not self.isInterruptionRequested():
+                self.error.emit(str(exc))
 
 
 class OverlayWindow(QWidget):
@@ -84,15 +88,16 @@ class OverlayWindow(QWidget):
         self.config = config
         self.design_system = ds
         self.ai_worker: Optional[AIWorkerThread] = None
+        self._retired_workers: list[QThread] = []
         self._drag_pos = None
         self._minimized = bool(getattr(config, "overlay_minimized", False))
         self._saved_height = int(getattr(config, "overlay_height", 420))
 
-        self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint
-            | Qt.WindowType.WindowStaysOnTopHint
-            | Qt.WindowType.Tool
-        )
+        stay_on_top = bool(getattr(config, "overlay_stay_on_top", True))
+        flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
+        if stay_on_top:
+            flags |= Qt.WindowType.WindowStaysOnTopHint
+        self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setGeometry(
             int(getattr(config, "overlay_x", 100)),
@@ -137,10 +142,10 @@ class OverlayWindow(QWidget):
         self.chat_input.returnPressed.connect(self._on_send)
         input_row.addWidget(self.chat_input, 1)
 
-        send_btn = QPushButton("▶")
-        send_btn.setFixedWidth(36)
-        send_btn.clicked.connect(self._on_send)
-        input_row.addWidget(send_btn)
+        self.send_btn = QPushButton("▶")
+        self.send_btn.setFixedWidth(36)
+        self.send_btn.clicked.connect(self._on_send)
+        input_row.addWidget(self.send_btn)
 
         frame_layout.addLayout(input_row)
         root.addWidget(self._frame)
@@ -162,11 +167,12 @@ class OverlayWindow(QWidget):
         bar.addWidget(logo)
         bar.addStretch()
 
-        min_btn = QPushButton("─")
-        min_btn.setFixedSize(22, 22)
-        min_btn.setToolTip("Minimize overlay")
-        min_btn.clicked.connect(self.toggle_minimize)
-        bar.addWidget(min_btn)
+        self.min_btn = QPushButton("─")
+        self.min_btn.setFixedSize(22, 22)
+        self.min_btn.setToolTip("Minimize overlay")
+        self.min_btn.clicked.connect(self.toggle_minimize)
+        self.min_btn.setVisible(bool(getattr(self.config, "overlay_show_minimize", True)))
+        bar.addWidget(self.min_btn)
 
         close_btn = QPushButton("✕")
         close_btn.setFixedSize(22, 22)
@@ -185,6 +191,7 @@ class OverlayWindow(QWidget):
         else:
             self.chat_display.setVisible(True)
             self.chat_input.setVisible(True)
+            self.send_btn.setVisible(True)
             self.setFixedHeight(self._saved_height)
             self.setMinimumHeight(0)
             self.setMaximumHeight(16777215)
@@ -192,6 +199,7 @@ class OverlayWindow(QWidget):
     def _apply_minimized_state(self) -> None:
         self.chat_display.setVisible(False)
         self.chat_input.setVisible(False)
+        self.send_btn.setVisible(False)
         self.setFixedHeight(40)
 
     def _on_send(self) -> None:
@@ -205,13 +213,23 @@ class OverlayWindow(QWidget):
         self.ai_worker.error.connect(self._on_error)
         self.ai_worker.start()
 
+    def _finalize_worker(self) -> None:
+        worker = self.ai_worker
+        self.ai_worker = None
+        if worker is not None:
+            if worker.isRunning():
+                worker.wait(2000)
+            if worker.isRunning():
+                self._retired_workers.append(worker)
+        self._retired_workers = [w for w in self._retired_workers if w.isRunning()]
+
     def _on_response(self, response: str) -> None:
         self._append_chat("OMNIX", response, is_user=False)
-        self.ai_worker = None
+        self._finalize_worker()
 
     def _on_error(self, msg: str) -> None:
         self._append_chat("OMNIX", f"[ERROR] {msg}", is_user=False)
-        self.ai_worker = None
+        self._finalize_worker()
 
     def _append_chat(self, sender: str, text: str, is_user: bool) -> None:
         color = "#ec4899" if is_user else "#22d3ee"
@@ -254,12 +272,36 @@ class OverlayWindow(QWidget):
             self.config.overlay_x = self.x()
             self.config.overlay_y = self.y()
             self.config.overlay_width = self.width()
-            self.config.overlay_height = self.height()
+            self.config.overlay_height = self._saved_height if self._minimized else self.height()
             self.config.save()
         except Exception as e:
             logger.warning(f"Failed to save overlay geometry: {e}")
 
+    def _cleanup_threads(self) -> None:
+        if self._save_timer:
+            self._save_timer.stop()
+        workers = list(self._retired_workers)
+        if self.ai_worker is not None:
+            workers.append(self.ai_worker)
+        # An interrupted worker emits neither ``finished`` nor ``error``, so
+        # ``_finalize_worker`` never runs for it. Release the active slot here,
+        # or a reopened overlay rejects every later message in ``_on_send``.
+        self.ai_worker = None
+        for worker in workers:
+            if worker.isRunning():
+                worker.requestInterruption()
+                worker.wait(2000)
+        # Keep references to workers that are still running so Qt never
+        # destroys a live QThread.
+        self._retired_workers = [w for w in workers if w.isRunning()]
+
+    def event(self, event) -> bool:
+        if event is not None and event.type() == QEvent.Type.DeferredDelete:
+            self._cleanup_threads()
+        return super().event(event)
+
     def closeEvent(self, event) -> None:
+        self._cleanup_threads()
         self._save_geometry()
         super().closeEvent(event)
 
@@ -284,9 +326,14 @@ class MainWindow(QMainWindow):
         self.credential_store = credential_store
         self.design_system = design_system or OmnixDesignSystem()
         self.game_detector = game_detector
-        self.current_game: Optional[Dict] = None
+        initial_game = getattr(ai_assistant, "current_game", None)
+        self.current_game: Optional[Dict] = initial_game if isinstance(initial_game, dict) else None
+        self._missed_game_polls: int = 0
+        self._game_clear_threshold: int = 3
         self.ai_worker: Optional[AIWorkerThread] = None
+        self._retired_workers: list[QThread] = []
         self.model_fetch_thread: Optional[FetchModelsThread] = None
+        self.game_timer: Optional[QTimer] = None
         self.capabilities = detect_desktop_capabilities()
 
         self.setWindowTitle("Omnix Gaming Companion")
@@ -301,7 +348,13 @@ class MainWindow(QMainWindow):
         # defaults/examples and the next "Save All" overwrites the user's data.
         self.keybind_manager.load_from_dict(getattr(config, "keybinds", None) or {})
         self.macro_manager.load_from_dict(getattr(config, "macros", None) or {})
-        self.theme_manager = OmnixThemeManager()
+        config_dir = getattr(config, "config_dir", None)
+        self.profile_store = GameProfileStore(
+            config_dir=Path(config_dir) if config_dir is not None else None
+        )
+        self.theme_manager = OmnixThemeManager(
+            config_dir=str(config_dir) if config_dir is not None else None
+        )
         self.settings_dialog: Optional[TabbedSettingsDialog] = None
 
         # Build overlay (native PyQt6 — no WebEngine)
@@ -348,8 +401,12 @@ class MainWindow(QMainWindow):
         footer = self._build_footer()
         root_layout.addLayout(footer)
 
+        # Reflect any startup-detected game immediately instead of waiting for
+        # the first 5-second detection poll.
+        self._apply_game_ui(self.current_game)
+
         # ── Timers ───────────────────────────────────────────────────────────
-        self.stats_timer = QTimer()
+        self.stats_timer = QTimer(self)
         self.stats_timer.timeout.connect(self._update_system_stats)
         self.stats_timer.start(1000)
 
@@ -563,15 +620,25 @@ class MainWindow(QMainWindow):
         self.ai_worker.error.connect(self._handle_error)
         self.ai_worker.start()
 
+    def _finalize_worker(self) -> None:
+        worker = self.ai_worker
+        self.ai_worker = None
+        if worker is not None:
+            if worker.isRunning():
+                worker.wait(2000)
+            if worker.isRunning():
+                self._retired_workers.append(worker)
+        self._retired_workers = [w for w in self._retired_workers if w.isRunning()]
+
     def _handle_response(self, response: str) -> None:
         self._append_chat("OMNIX", response, is_user=False)
         self.ai_status_label.setText("AI: IDLE")
-        self.ai_worker = None
+        self._finalize_worker()
 
     def _handle_error(self, message: str) -> None:
         self._append_chat("OMNIX", f"[ERROR] {message}", is_user=False)
         self.ai_status_label.setText("AI: ERROR")
-        self.ai_worker = None
+        self._finalize_worker()
 
     def _append_chat(self, sender: str, text: str, is_user: bool) -> None:
         color = "#ec4899" if is_user else "#22d3ee"
@@ -599,26 +666,72 @@ class MainWindow(QMainWindow):
             logger.error(f"Stats update error: {e}")
 
     def _start_game_detection(self) -> None:
-        self.game_timer = QTimer()
+        self.game_timer = QTimer(self)
         self.game_timer.timeout.connect(self._check_game)
         self.game_timer.start(5000)
+
+    def _resolve_game_profile_id(self, detected: Optional[Dict]) -> Optional[str]:
+        """Resolve a detected game dict to its GameProfile ID for macro scoping."""
+        if not detected:
+            return None
+        explicit_id = detected.get("profile_id") or detected.get("id")
+        if explicit_id:
+            return str(explicit_id)
+
+        exe_name = detected.get("process_name") or os.path.basename(detected.get("exe") or "")
+        if exe_name:
+            profile = self.profile_store.get_profile_by_executable(exe_name)
+            if profile and profile.id not in ("generic_game", "fallback"):
+                return profile.id
+
+        game_name = (detected.get("name") or "").strip().lower()
+        if game_name:
+            for profile in self.profile_store.list_profiles():
+                if profile.display_name.strip().lower() == game_name:
+                    return profile.id
+        return None
+
+    def _apply_game_ui(self, detected: Optional[Dict]) -> None:
+        """Update dashboard game labels and keybind scope for ``detected``."""
+        if detected:
+            name = detected.get("name", "Unknown")
+            self.game_status_label.setText(f"GAME: {name.upper()}")
+            self.game_name_label.setText(name.upper())
+            info = detected.get("description", "Game detected. Ask OMNIX for assistance.")
+            self.game_info_label.setText(info)
+            self.keybind_manager.set_active_game(self._resolve_game_profile_id(detected))
+        else:
+            self.game_status_label.setText("NO GAME DETECTED")
+            self.game_name_label.setText("── STANDBY ──")
+            self.game_info_label.setText("Launch a game to begin session tracking.")
+            self.keybind_manager.set_active_game(None)
 
     def _check_game(self) -> None:
         try:
             if self.game_detector:
+                prev_name = self.current_game.get("name") if self.current_game else None
                 detected = self.game_detector.detect_running_game()
+                new_name = detected.get("name") if detected else None
+
                 if detected:
-                    name = detected.get("name", "Unknown")
+                    self._missed_game_polls = 0
                     self.current_game = detected
-                    self.game_status_label.setText(f"GAME: {name.upper()}")
-                    self.game_name_label.setText(name.upper())
-                    info = detected.get("description", "Game detected. Ask OMNIX for assistance.")
-                    self.game_info_label.setText(info)
+                    self._apply_game_ui(detected)
                 else:
+                    if self.current_game is not None:
+                        self._missed_game_polls += 1
+                        if self._missed_game_polls < self._game_clear_threshold:
+                            # Ignore single/transient missed polls so a brief
+                            # flicker does not wipe conversation history.
+                            return
+                    self._missed_game_polls = 0
                     self.current_game = None
-                    self.game_status_label.setText("NO GAME DETECTED")
-                    self.game_name_label.setText("── STANDBY ──")
-                    self.game_info_label.setText("Launch a game to begin session tracking.")
+                    self._apply_game_ui(None)
+
+                if new_name != prev_name and self.ai_assistant is not None:
+                    set_game = getattr(self.ai_assistant, "set_current_game", None)
+                    if callable(set_game):
+                        set_game(detected)
         except Exception as e:
             logger.error(f"Game detection error: {e}")
 
@@ -640,8 +753,65 @@ class MainWindow(QMainWindow):
                 self.macro_manager,
                 self.theme_manager,
             )
+            self.settings_dialog.overlay_appearance_changed.connect(
+                self._on_overlay_appearance_changed
+            )
+            self.settings_dialog.theme_changed.connect(self._on_theme_changed)
+            self.settings_dialog.provider_config_changed.connect(self._on_provider_config_changed)
+            self.settings_dialog.game_profiles_changed.connect(self._on_game_profiles_changed)
         self.settings_dialog.set_current_tab(index)
         self.settings_dialog.exec()
+
+    def _on_game_profiles_changed(self) -> None:
+        """Pick up profile edits from Settings so macro hotkey scoping stays current."""
+        tab = getattr(self.settings_dialog, "game_profiles_tab", None)
+        edited_store = getattr(tab, "store", None)
+        if isinstance(edited_store, GameProfileStore):
+            # Share the exact store Settings mutated; it may live in a
+            # different directory than this window's own snapshot.
+            self.profile_store = edited_store
+        else:
+            config_dir = getattr(self.config, "config_dir", None)
+            self.profile_store = GameProfileStore(
+                config_dir=Path(config_dir) if config_dir is not None else None
+            )
+        if self.current_game:
+            self.keybind_manager.set_active_game(self._resolve_game_profile_id(self.current_game))
+
+    def _on_overlay_appearance_changed(self, appearance: dict) -> None:
+        if not self.overlay_window:
+            return
+        opacity = float(appearance.get("opacity", getattr(self.config, "overlay_opacity", 0.92)))
+        self.overlay_window.setStyleSheet(self.theme_manager.get_overlay_stylesheet(opacity))
+        if "show_minimize" in appearance and hasattr(self.overlay_window, "min_btn"):
+            self.overlay_window.min_btn.setVisible(bool(appearance["show_minimize"]))
+        if "stay_on_top" in appearance:
+            was_visible = self.overlay_window.isVisible()
+            flags = self.overlay_window.windowFlags()
+            if appearance["stay_on_top"]:
+                flags |= Qt.WindowType.WindowStaysOnTopHint
+            else:
+                flags &= ~Qt.WindowType.WindowStaysOnTopHint
+            self.overlay_window.setWindowFlags(flags)
+            if was_visible:
+                self.overlay_window.show()
+
+    def _on_theme_changed(self, _theme: dict) -> None:
+        self.setStyleSheet(self.theme_manager.get_stylesheet())
+        if self.overlay_window:
+            opacity = float(getattr(self.config, "overlay_opacity", 0.92))
+            self.overlay_window.setStyleSheet(self.theme_manager.get_overlay_stylesheet(opacity))
+
+    def _on_provider_config_changed(self, _provider: str, _credentials: dict) -> None:
+        model = getattr(self.config, "ollama_model", None)
+        if model:
+            self.model_combo.blockSignals(True)
+            if self.model_combo.findText(model) < 0:
+                self.model_combo.addItem(model)
+            self.model_combo.setCurrentText(model)
+            self.model_combo.blockSignals(False)
+            self._sync_assistant_model(model)
+        self._refresh_model_list()
 
     def _open_macro_manager(self) -> None:
         self._open_settings_tab(4)
@@ -649,9 +819,19 @@ class MainWindow(QMainWindow):
     def _open_knowledge_manager(self) -> None:
         self._open_settings_tab(2)
 
+    def _sync_assistant_model(self, model: str) -> None:
+        if not model or self.ai_assistant is None:
+            return
+        if hasattr(self.ai_assistant, "current_model"):
+            self.ai_assistant.current_model = model
+        provider_inst = getattr(self.ai_assistant, "provider_instance", None)
+        if provider_inst is not None and hasattr(provider_inst, "default_model"):
+            provider_inst.default_model = model
+
     def _on_model_changed(self, model: str) -> None:
         if model:
             self.config.ollama_model = model
+            self._sync_assistant_model(model)
             try:
                 self.config.save()
             except Exception as e:
@@ -684,17 +864,40 @@ class MainWindow(QMainWindow):
         self.chat_input.setText(text)
         self._on_send_clicked()
 
+    def _cleanup_threads(self) -> None:
+        if self.stats_timer:
+            self.stats_timer.stop()
+        if self.game_timer:
+            self.game_timer.stop()
+        if self.overlay_window:
+            self.overlay_window._cleanup_threads()
+        if self.settings_dialog:
+            self.settings_dialog.cleanup_threads()
+        if self.model_fetch_thread and self.model_fetch_thread.isRunning():
+            self.model_fetch_thread.requestInterruption()
+            if not self.model_fetch_thread.wait(5000):
+                self.model_fetch_thread.terminate()
+                self.model_fetch_thread.wait(1000)
+        workers = list(self._retired_workers)
+        if self.ai_worker is not None:
+            workers.append(self.ai_worker)
+        for worker in workers:
+            if worker.isRunning():
+                worker.requestInterruption()
+                if not worker.wait(5000):
+                    worker.terminate()
+                    worker.wait(1000)
+        self._retired_workers.clear()
+
+    def event(self, event) -> bool:
+        if event is not None and event.type() == QEvent.Type.DeferredDelete:
+            self._cleanup_threads()
+        return super().event(event)
+
     def closeEvent(self, event) -> None:
         if self.overlay_window:
             self.overlay_window.close()
-        if self.stats_timer:
-            self.stats_timer.stop()
-        if self.model_fetch_thread and self.model_fetch_thread.isRunning():
-            self.model_fetch_thread.requestInterruption()
-            self.model_fetch_thread.wait(1000)
-        if self.ai_worker and self.ai_worker.isRunning():
-            self.ai_worker.requestInterruption()
-            self.ai_worker.wait(1000)
+        self._cleanup_threads()
         super().closeEvent(event)
 
 

@@ -39,7 +39,9 @@ class MacroStore(BaseStore[Macro]):
         Returns:
             True if successful, False otherwise
         """
-        macro_file = self.macros_dir / f"{macro.id}.json"
+        macro_file = self._safe_item_path(self.macros_dir, macro.id)
+        if macro_file is None:
+            return False
         if self._json_save(macro_file, macro.to_dict()):
             logger.info("Saved macro: %s (ID: %s)", macro.name, macro.id)
             return True
@@ -56,7 +58,9 @@ class MacroStore(BaseStore[Macro]):
         Returns:
             Macro object or None if not found
         """
-        macro_file = self.macros_dir / f"{macro_id}.json"
+        macro_file = self._safe_item_path(self.macros_dir, macro_id)
+        if macro_file is None:
+            return None
         data = self._json_load(macro_file)
         if not data:
             logger.warning("Macro file not found: %s", macro_id)
@@ -80,7 +84,9 @@ class MacroStore(BaseStore[Macro]):
         Returns:
             True if successful, False otherwise
         """
-        macro_file = self.macros_dir / f"{macro_id}.json"
+        macro_file = self._safe_item_path(self.macros_dir, macro_id)
+        if macro_file is None:
+            return False
         if self._delete_file(macro_file):
             logger.info("Deleted macro file: %s", macro_id)
             return True
@@ -127,7 +133,7 @@ class MacroStore(BaseStore[Macro]):
         if all_success:
             logger.info(f"Saved {len(macros)} macros to disk")
         else:
-            logger.warning(f"Failed to save some macros")
+            logger.warning("Failed to save some macros")
 
         return all_success
 
@@ -181,21 +187,15 @@ class MacroStore(BaseStore[Macro]):
         Returns:
             True if successful
         """
-        try:
-            macro = self.load_macro(macro_id)
-            if not macro:
-                logger.error(f"Macro not found: {macro_id}")
-                return False
+        macro = self.load_macro(macro_id)
+        if not macro:
+            logger.error(f"Macro not found: {macro_id}")
+            return False
 
-            with open(export_path, "w") as f:
-                json.dump(macro.to_dict(), f, indent=2)
-
+        if self._json_save(Path(export_path), macro.to_dict()):
             logger.info(f"Exported macro {macro_id} to {export_path}")
             return True
-
-        except Exception as e:
-            logger.error(f"Failed to export macro {macro_id}: {e}")
-            return False
+        return False
 
     def import_macro(self, import_path: str) -> Optional[Macro]:
         """
@@ -208,8 +208,9 @@ class MacroStore(BaseStore[Macro]):
             Imported Macro object or None if failed
         """
         try:
-            with open(import_path, "r") as f:
-                data = json.load(f)
+            data = self._json_load(Path(import_path))
+            if not data:
+                return None
 
             macro = Macro.from_dict(data)
 

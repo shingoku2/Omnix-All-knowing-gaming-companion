@@ -274,9 +274,13 @@ class OllamaProvider(LLMProvider):
 
         model_name = model or self.default_model
 
-        options = kwargs.pop("options", {}) or {}
-        if not isinstance(options, dict):
-            options = {"value": options}
+        raw_options = kwargs.pop("options", None)
+        if raw_options is None:
+            options: Dict[str, Any] = {}
+        elif isinstance(raw_options, dict):
+            options = dict(raw_options)
+        else:
+            options = {"value": raw_options}
 
         # Map common chat parameters to Ollama options
         if (max_tokens := kwargs.pop("max_tokens", None)) is not None:
@@ -304,19 +308,53 @@ class OllamaProvider(LLMProvider):
 
         try:
             response = self.client.chat(**client_kwargs)
-            message = response.get("message", {})
+
+            def _field(obj: Any, key: str, default: Any = None) -> Any:
+                if isinstance(obj, dict):
+                    return obj.get(key, default)
+                return getattr(obj, key, default)
+
+            if (
+                client_kwargs.get("stream")
+                and not isinstance(response, dict)
+                and not hasattr(response, "message")
+            ):
+                content_parts: List[str] = []
+                last_chunk: Any = {}
+                for chunk in response:
+                    last_chunk = chunk
+                    chunk_msg = _field(chunk, "message")
+                    piece = _field(chunk_msg, "content") if chunk_msg is not None else None
+                    if piece:
+                        content_parts.append(str(piece))
+                return AwaitableDict(
+                    {
+                        "content": "".join(content_parts),
+                        "model": _field(last_chunk, "model") or model_name,
+                        "stop_reason": _field(last_chunk, "done_reason"),
+                        "usage": _field(last_chunk, "usage"),
+                    }
+                )
+
+            message = _field(response, "message")
+            content = _field(message, "content") if message is not None else None
             return AwaitableDict(
                 {
-                    "content": message.get("content", ""),
-                    "model": response.get("model", model_name),
-                    "stop_reason": response.get("done_reason"),
-                    "usage": response.get("usage"),
+                    "content": "" if content is None else str(content),
+                    "model": _field(response, "model") or model_name,
+                    "stop_reason": _field(response, "done_reason"),
+                    "usage": _field(response, "usage"),
                 }
             )
         except Exception as exc:
             error_str = str(exc).lower()
 
-            if "connection" in error_str or "failed to connect" in error_str:
+            if (
+                "connection" in error_str
+                or "failed to connect" in error_str
+                or "timeout" in error_str
+                or "timed out" in error_str
+            ):
                 raise ProviderConnectionError(f"Ollama connection failed: {exc}")
             if "not found" in error_str:
                 raise ProviderError(
@@ -371,7 +409,19 @@ class OpenAIProvider(LLMProvider):
             response = requests.post(url, headers=headers, json=payload, timeout=60)
             response.raise_for_status()
             data = response.json()
-            return data["choices"][0]["message"]["content"]
+            choices = data.get("choices") if isinstance(data, dict) else None
+            if not choices or not isinstance(choices, list):
+                raise ProviderError("API response missing 'choices'")
+            message = choices[0].get("message") if isinstance(choices[0], dict) else None
+            if not isinstance(message, dict):
+                raise ProviderError("API response missing 'message'")
+            content = message.get("content")
+            return "" if content is None else str(content)
+        except (requests.exceptions.ConnectionError, requests.exceptions.Timeout) as e:
+            logger.error(f"OpenAI-compatible provider connection error: {e}")
+            raise ProviderConnectionError(f"API connection failed: {e}")
+        except ProviderError:
+            raise
         except Exception as e:
             logger.error(f"OpenAI-compatible provider error: {e}")
             raise ProviderError(f"API request failed: {e}")
@@ -446,7 +496,7 @@ def get_provider(config: Dict[str, Any]) -> LLMProvider:
     Raises:
         ValueError: If provider type is unknown
     """
-    provider_type = config.get("AI_PROVIDER", "ollama").lower()
+    provider_type = (config.get("AI_PROVIDER") or "ollama").lower()
 
     if provider_type == "ollama":
         return OllamaProvider(

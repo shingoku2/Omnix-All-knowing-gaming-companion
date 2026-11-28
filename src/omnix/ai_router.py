@@ -35,6 +35,7 @@ class AIRouter:
 
     def _initialize_provider(self):
         """Initialize the Ollama provider"""
+        self._provider = None
         try:
             base_url = self.config.ollama_host
             default_model = self.config.ollama_model
@@ -173,18 +174,31 @@ class AIRouter:
             return {
                 "name": "ollama",
                 "configured": False,
+                "healthy": False,
                 "message": "Provider not initialized",
+                "error_type": "configuration",
+                "details": {},
             }
 
-        health = self._provider.test_connection()
-        return {
-            "name": "ollama",
-            "configured": self._provider.is_configured(),
-            "healthy": health.is_healthy,
-            "message": health.message,
-            "error_type": health.error_type,
-            "details": health.details or {},
-        }
+        try:
+            health = self._provider.test_connection()
+            return {
+                "name": "ollama",
+                "configured": self._provider.is_configured(),
+                "healthy": health.is_healthy,
+                "message": health.message,
+                "error_type": health.error_type,
+                "details": health.details or {},
+            }
+        except Exception as e:
+            return {
+                "name": "ollama",
+                "configured": self._provider.is_configured(),
+                "healthy": False,
+                "message": f"Status check failed: {e}",
+                "error_type": "unknown",
+                "details": {},
+            }
 
     def set_model(self, model: str) -> None:
         """

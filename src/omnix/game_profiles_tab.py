@@ -147,13 +147,23 @@ class GameProfileDialog(QDialog):
         button_layout = QHBoxLayout()
         save_btn = QPushButton("Save")
         cancel_btn = QPushButton("Cancel")
-        save_btn.clicked.connect(self.accept)
+        save_btn.clicked.connect(self._on_save)
         cancel_btn.clicked.connect(self.reject)
         button_layout.addWidget(save_btn)
         button_layout.addWidget(cancel_btn)
         layout.addLayout(button_layout)
 
         self.setLayout(layout)
+
+    def _on_save(self) -> None:
+        """Validate required fields before closing the dialog."""
+        if not self.name_input.text().strip():
+            QMessageBox.warning(self, "Validation Error", "Display name is required")
+            return
+        if not self.prompt_input.toPlainText().strip():
+            QMessageBox.warning(self, "Validation Error", "System prompt is required")
+            return
+        self.accept()
 
     def get_profile(self) -> Optional[GameProfile]:
         """Extract profile data from dialog"""
@@ -174,8 +184,11 @@ class GameProfileDialog(QDialog):
         if not self.profile:
             profile_id = self.id_input.text().strip()
             if not profile_id:
-                # Auto-generate from display name
-                profile_id = self.name_input.text().lower().replace(" ", "_").replace("-", "_")
+                import re
+
+                # Auto-generate safe identifier from display name
+                raw_name = self.name_input.text().strip().lower()
+                profile_id = re.sub(r"[^a-z0-9]+", "_", raw_name).strip("_") or "custom_profile"
         else:
             profile_id = self.profile.id
 
@@ -214,10 +227,19 @@ class GameProfileDialog(QDialog):
         """Handle model fetch failure"""
         logger.warning(f"Failed to fetch models for game profile dialog: {error}")
 
-    def closeEvent(self, event) -> None:
+    def _cleanup_threads(self) -> None:
         if self.fetch_thread and self.fetch_thread.isRunning():
-            self.fetch_thread.terminate()
-            self.fetch_thread.wait(1000)
+            self.fetch_thread.requestInterruption()
+            if not self.fetch_thread.wait(5000):
+                self.fetch_thread.terminate()
+                self.fetch_thread.wait(1000)
+
+    def done(self, result: int) -> None:
+        self._cleanup_threads()
+        super().done(result)
+
+    def closeEvent(self, event) -> None:
+        self._cleanup_threads()
         super().closeEvent(event)
 
 
@@ -311,8 +333,9 @@ class GameProfilesTab(QWidget):
             row = self.table.rowCount()
             self.table.insertRow(row)
 
-            # Game name
+            # Game name (stores profile.id in UserRole for stable lookups)
             name_item = QTableWidgetItem(profile.display_name)
+            name_item.setData(Qt.ItemDataRole.UserRole, profile.id)
             self.table.setItem(row, 0, name_item)
 
             # Executables
@@ -332,6 +355,19 @@ class GameProfilesTab(QWidget):
             type_text = "Built-in" if profile.is_builtin else "Custom"
             type_item = QTableWidgetItem(type_text)
             self.table.setItem(row, 4, type_item)
+
+    def _get_selected_profile(self) -> Optional[GameProfile]:
+        """Look up the currently selected profile by its stored ID."""
+        current_row = self.table.currentRow()
+        if current_row < 0:
+            return None
+        name_item = self.table.item(current_row, 0)
+        if name_item is None:
+            return None
+        profile_id = name_item.data(Qt.ItemDataRole.UserRole)
+        if not profile_id:
+            return None
+        return self.store.get_profile_by_id(profile_id)
 
     def create_profile(self) -> None:
         """Create a new profile"""
@@ -358,13 +394,10 @@ class GameProfilesTab(QWidget):
 
     def edit_profile(self) -> None:
         """Edit the selected profile"""
-        current_row = self.table.currentRow()
-        if current_row < 0:
+        profile = self._get_selected_profile()
+        if profile is None:
             QMessageBox.warning(self, "No Selection", "Please select a profile to edit")
             return
-
-        profiles = self.store.list_profiles()
-        profile = profiles[current_row]
 
         # Cannot edit built-in profiles
         if profile.is_builtin:
@@ -395,13 +428,10 @@ class GameProfilesTab(QWidget):
 
     def duplicate_profile(self) -> None:
         """Duplicate the selected profile"""
-        current_row = self.table.currentRow()
-        if current_row < 0:
+        profile = self._get_selected_profile()
+        if profile is None:
             QMessageBox.warning(self, "No Selection", "Please select a profile to duplicate")
             return
-
-        profiles = self.store.list_profiles()
-        profile = profiles[current_row]
 
         # Create a copy dialog
         dialog = GameProfileDialog(
@@ -434,13 +464,10 @@ class GameProfilesTab(QWidget):
 
     def delete_profile(self) -> None:
         """Delete the selected profile"""
-        current_row = self.table.currentRow()
-        if current_row < 0:
+        profile = self._get_selected_profile()
+        if profile is None:
             QMessageBox.warning(self, "No Selection", "Please select a profile to delete")
             return
-
-        profiles = self.store.list_profiles()
-        profile = profiles[current_row]
 
         # Cannot delete built-in profiles
         if profile.is_builtin:

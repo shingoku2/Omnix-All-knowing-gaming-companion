@@ -161,12 +161,14 @@ class OmnixAvatarDisplay(QFrame):
         self.game_context = game_name
         if game_name:
             self.game_label.setText(f"🎮 Playing: {game_name}")
+            self.status = "Active"
             if not self.thinking:
-                self.status_label.setText("Active")
+                self.status_label.setText(self.status)
         else:
             self.game_label.setText("No game detected")
+            self.status = "Ready"
             if not self.thinking:
-                self.status_label.setText("Ready")
+                self.status_label.setText(self.status)
 
     def set_status(self, status: str):
         """Set the status text."""

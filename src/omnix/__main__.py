@@ -51,6 +51,15 @@ def global_exception_handler(exc_type, exc_value, exc_traceback):
 sys.excepthook = global_exception_handler
 
 
+def _pause_for_exit() -> None:
+    """Wait for Enter only when running attached to an interactive terminal."""
+    try:
+        if sys.stdin is not None and sys.stdin.isatty():
+            input("Press Enter to exit...")
+    except (EOFError, OSError, RuntimeError, ValueError):
+        pass
+
+
 def main():
     """Main application entry point with improved error handling."""
 
@@ -62,7 +71,6 @@ def main():
 
     from omnix.ai_assistant import AIAssistant
     from omnix.config import Config
-    from omnix.credential_store import CredentialStore
     from omnix.game_detector import GameDetector
     from omnix.gui import run_gui
     from omnix.ui.design_system import design_system
@@ -73,7 +81,9 @@ def main():
 
         from omnix.migrations import migrate_user_data
 
-        config_dir = Path(os.getenv("OMNIX_CONFIG_DIR", str(Path.home() / ".gaming_ai_assistant")))
+        config_dir = Path(
+            os.getenv("OMNIX_CONFIG_DIR") or str(Path.home() / ".gaming_ai_assistant")
+        ).expanduser()
         migration = migrate_user_data(config_dir)
         if migration.changed:
             logger.info(
@@ -100,7 +110,7 @@ def main():
             print("  ⚠️  Ollama not configured - Settings dialog will open")
         print()
 
-        credential_store = CredentialStore()
+        credential_store = config.credential_store
         session_tokens = config.session_tokens.get(config.ai_provider, {})
 
         if session_tokens:
@@ -146,6 +156,8 @@ def main():
 
         game = game_detector.detect_running_game()
         if game:
+            if ai_assistant is not None:
+                ai_assistant.set_current_game(game)
             logger.info(
                 "Detected game: %s (PID: %s)",
                 game.get("name"),
@@ -192,8 +204,13 @@ def main():
             _valid, _msg = _validator.validate(_license_key) if _license_key else (False, "No key")
 
             if not _valid:
+                from PyQt6.QtWidgets import QApplication
+
                 from omnix.license_dialog import LicenseDialog
 
+                _app = QApplication.instance()
+                if _app is None:
+                    _app = QApplication(sys.argv)
                 dlg = LicenseDialog(_validator)
                 if dlg.exec() != dlg.DialogCode.Accepted:
                     logger.warning("License not activated. Exiting.")
@@ -217,7 +234,7 @@ def main():
         print()
         print(f"3. Check the log file for details: {log_file_path}")
         print()
-        input("Press Enter to exit...")
+        _pause_for_exit()
         sys.exit(1)
 
     except ImportError as e:
@@ -229,7 +246,7 @@ def main():
         print("\nThis usually means a required library is missing.")
         print(f"Check the log file for details: {log_file_path}")
         print()
-        input("Press Enter to exit...")
+        _pause_for_exit()
         sys.exit(1)
 
     except KeyboardInterrupt:
@@ -249,7 +266,7 @@ def main():
         print()
         print(f"📝 Full log saved to: {log_file_path}")
         print()
-        input("Press Enter to exit...")
+        _pause_for_exit()
         sys.exit(1)
 
 
@@ -263,5 +280,5 @@ if __name__ == "__main__":
             handler.flush()
         print(f"\n💥 FATAL ERROR: {e}")
         print(f"📝 Check log file: {log_file_path}")
-        input("\nPress Enter to exit...")
+        _pause_for_exit()
         sys.exit(1)

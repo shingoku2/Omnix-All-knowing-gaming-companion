@@ -780,7 +780,8 @@ QLabel[labelStyle="error"] {{
         """
         # Deep space background with specified opacity
         # Convert opacity (0-1) to hex alpha (00-FF)
-        alpha_hex = format(int(opacity * 255), "02x")
+        clamped_opacity = max(0.0, min(1.0, float(opacity)))
+        alpha_hex = format(int(round(clamped_opacity * 255)), "02x")
         bg_color = f"#{alpha_hex}0A0C14"
 
         return f"""

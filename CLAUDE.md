@@ -43,3 +43,10 @@ Data-durability conventions (see `tests/unit/test_review_fixes.py`):
   key is merely unavailable this run.
 - `MainWindow` loads saved keybinds/macros into its managers at startup; the
   Settings tabs fall back to defaults when a manager is empty.
+- `MainWindow` refreshes its `profile_store` on
+  `TabbedSettingsDialog.game_profiles_changed` (adopting the Settings tab's
+  store) and re-resolves the active game's profile ID, so macro hotkey scoping
+  sees profile edits without a restart.
+- `AIWorkerThread` emits no signal once interrupted, so `_cleanup_threads`
+  must clear `ai_worker` itself and keep still-running workers in
+  `_retired_workers`; otherwise a reopened `OverlayWindow` ignores all input.

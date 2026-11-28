@@ -29,9 +29,19 @@ def get_machine_id() -> str:
 def get_installation_id(store: CredentialBackend | None = None) -> str:
     """Return a random installation identifier, persisted in the secure vault."""
     if store:
-        existing = store.get_credential("omnix", "installation_id")
-        if existing:
-            return existing
+        try:
+            existing = store.get_credential("omnix", "installation_id")
+            if existing:
+                return existing
+        except Exception as exc:
+            # Never overwrite the vault after a transient read failure (e.g.
+            # FileLock timeout); doing so could replace a real stored ID and
+            # make this install look like a new device.
+            logger.warning(
+                "Could not read installation ID from credential store, using machine-derived ID: %s",
+                exc,
+            )
+            return str(uuid.uuid5(uuid.NAMESPACE_URL, f"omnix:{get_machine_id()}"))
     installation_id = str(uuid.uuid4())
     if store:
         try:
@@ -66,10 +76,10 @@ class LicenseValidator:
 
     def validate(self, license_key: str) -> Tuple[bool, str]:
         """Return whether the server grants this installation an entitlement."""
+        if not license_key or not license_key.strip():
+            return False, "License key is required."
         if not self.url or not self.anon_key:
             return self._grace_fallback("Licensing service is not configured")
-        if not license_key.strip():
-            return False, "License key is required."
 
         try:
             response = requests.post(
@@ -97,9 +107,14 @@ class LicenseValidator:
         except ValueError:
             return self._grace_fallback("Licensing service returned invalid data")
 
+        if not isinstance(payload, dict):
+            return self._grace_fallback("Licensing service returned invalid data")
+
         if response.status_code != 200:
+            self._clear_last_valid()
             return False, str(payload.get("message", "License validation failed."))
         if not payload.get("valid"):
+            self._clear_last_valid()
             return False, str(payload.get("message", "License is not active."))
 
         self._last_valid = time.time()
@@ -109,7 +124,11 @@ class LicenseValidator:
     def _load_last_valid(self) -> Optional[float]:
         if not self.credential_store:
             return None
-        raw = self.credential_store.get_credential("omnix", "license_last_valid")
+        try:
+            raw = self.credential_store.get_credential("omnix", "license_last_valid")
+        except Exception as exc:
+            logger.warning("Could not read cached license validation time: %s", exc)
+            return None
         try:
             return float(raw) if raw else None
         except ValueError:
@@ -123,10 +142,20 @@ class LicenseValidator:
             except Exception as exc:
                 logger.warning("Could not persist license validation time: %s", exc)
 
+    def _clear_last_valid(self) -> None:
+        self._last_valid = None
+        if self.credential_store:
+            try:
+                self.credential_store.set_credential("omnix", "license_last_valid", None)
+            except Exception as exc:
+                logger.warning("Could not clear cached license validation time: %s", exc)
+
     def _grace_fallback(self, reason: str) -> Tuple[bool, str]:
-        if self._last_valid and time.time() - self._last_valid < self.GRACE_PERIOD_HOURS * 3600:
-            logger.info("License: offline grace period active")
-            return True, "Offline mode (grace period)."
+        if self._last_valid is not None:
+            elapsed = time.time() - self._last_valid
+            if 0 <= elapsed < self.GRACE_PERIOD_HOURS * 3600:
+                logger.info("License: offline grace period active")
+                return True, "Offline mode (grace period)."
         return False, f"Cannot verify license: {reason}"
 
 
@@ -139,6 +168,6 @@ def get_validator(
     credential_store: CredentialBackend | None = None,
 ) -> LicenseValidator:
     global _validator
-    if _validator is None:
+    if _validator is None or (supabase_url and not _validator.url):
         _validator = LicenseValidator(supabase_url, anon_key, credential_store)
     return _validator

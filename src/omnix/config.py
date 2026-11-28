@@ -64,6 +64,9 @@ DEFAULT_OVERLAY_WIDTH = 900
 DEFAULT_OVERLAY_HEIGHT = 700
 DEFAULT_OVERLAY_MINIMIZED = False
 DEFAULT_OVERLAY_OPACITY = 0.95
+DEFAULT_OVERLAY_STAY_ON_TOP = True
+DEFAULT_OVERLAY_EDGE_SNAPPING = True
+DEFAULT_OVERLAY_SHOW_MINIMIZE = True
 DEFAULT_MACROS_ENABLED = False
 DEFAULT_MACRO_SAFETY_UNDERSTOOD = False
 DEFAULT_MAX_MACRO_REPEAT = 10
@@ -100,11 +103,40 @@ _PERSISTED_FIELDS = {
     "overlay_height": (int,),
     "overlay_minimized": (bool,),
     "overlay_opacity": (int, float),
+    "overlay_stay_on_top": (bool,),
+    "overlay_edge_snapping": (bool,),
+    "overlay_show_minimize": (bool,),
     "macros_enabled": (bool,),
     "macro_safety_understood": (bool,),
     "max_macro_repeat": (int,),
     "macro_execution_timeout": (int,),
 }
+
+
+def _env_int(name: str, default: int, *, positive: bool = False) -> int:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("Invalid integer for %s=%r; using default %d", name, raw, default)
+        return default
+    if positive and value <= 0:
+        logger.warning("Non-positive value for %s=%r; using default %d", name, raw, default)
+        return default
+    return value
+
+
+def _env_float(name: str, default: float) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        logger.warning("Invalid float for %s=%r; using default %s", name, raw, default)
+        return default
 
 
 def _is_valid_setting(key: str, value, types: tuple) -> bool:
@@ -139,10 +171,13 @@ class Config:
                 config.json in the configuration directory
             config_dir: Optional configuration directory override
         """
+        default_config_dir = Path(
+            os.getenv("OMNIX_CONFIG_DIR") or str(Path.home() / ".gaming_ai_assistant")
+        ).expanduser()
         resolved_config_dir = (
-            Path(config_dir)
+            Path(config_dir).expanduser()
             if config_dir
-            else Path(config_path).parent if config_path else CONFIG_DIR
+            else Path(config_path).expanduser().parent if config_path else default_config_dir
         )
         self.config_path = str(config_path or resolved_config_dir / CONFIG_FILENAME)
         self.config_dir = str(resolved_config_dir)
@@ -179,11 +214,11 @@ class Config:
         self.credential_store = CredentialStore(config_dir=self.config_dir)
 
         # AI Configuration - Ollama and OpenAI-compatible
-        self.ai_provider = os.getenv("AI_PROVIDER", DEFAULT_AI_PROVIDER)
+        self.ai_provider = os.getenv("AI_PROVIDER") or DEFAULT_AI_PROVIDER
         self.ollama_host = (
             os.getenv("OLLAMA_HOST") or os.getenv("OLLAMA_BASE_URL") or DEFAULT_OLLAMA_HOST
         )
-        self.ollama_model = os.getenv("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL)
+        self.ollama_model = os.getenv("OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL
 
         # OpenAI-Compatible Configuration
         self.ai_api_key = os.getenv("AI_API_KEY")
@@ -209,19 +244,28 @@ class Config:
                 logger.warning("Could not read AI_API_KEY from credential store: %s", exc)
 
         # Application Settings
-        self.overlay_hotkey = os.getenv("OVERLAY_HOTKEY", DEFAULT_OVERLAY_HOTKEY)
-        self.check_interval = int(os.getenv("CHECK_INTERVAL", DEFAULT_CHECK_INTERVAL))
+        self.overlay_hotkey = os.getenv("OVERLAY_HOTKEY") or DEFAULT_OVERLAY_HOTKEY
+        self.check_interval = _env_int("CHECK_INTERVAL", DEFAULT_CHECK_INTERVAL, positive=True)
 
         # Overlay Window Settings
-        self.overlay_x = int(os.getenv("OVERLAY_X", DEFAULT_OVERLAY_X))
-        self.overlay_y = int(os.getenv("OVERLAY_Y", DEFAULT_OVERLAY_Y))
-        self.overlay_width = int(os.getenv("OVERLAY_WIDTH", DEFAULT_OVERLAY_WIDTH))
-        self.overlay_height = int(os.getenv("OVERLAY_HEIGHT", DEFAULT_OVERLAY_HEIGHT))
+        self.overlay_x = _env_int("OVERLAY_X", DEFAULT_OVERLAY_X)
+        self.overlay_y = _env_int("OVERLAY_Y", DEFAULT_OVERLAY_Y)
+        self.overlay_width = _env_int("OVERLAY_WIDTH", DEFAULT_OVERLAY_WIDTH, positive=True)
+        self.overlay_height = _env_int("OVERLAY_HEIGHT", DEFAULT_OVERLAY_HEIGHT, positive=True)
         self.overlay_minimized = (
             os.getenv("OVERLAY_MINIMIZED", str(DEFAULT_OVERLAY_MINIMIZED)).lower() == "true"
         )
-        opacity = float(os.getenv("OVERLAY_OPACITY", DEFAULT_OVERLAY_OPACITY))
+        opacity = _env_float("OVERLAY_OPACITY", DEFAULT_OVERLAY_OPACITY)
         self.overlay_opacity = max(0.0, min(1.0, opacity))
+        self.overlay_stay_on_top = (
+            os.getenv("OVERLAY_STAY_ON_TOP", str(DEFAULT_OVERLAY_STAY_ON_TOP)).lower() == "true"
+        )
+        self.overlay_edge_snapping = (
+            os.getenv("OVERLAY_EDGE_SNAPPING", str(DEFAULT_OVERLAY_EDGE_SNAPPING)).lower() == "true"
+        )
+        self.overlay_show_minimize = (
+            os.getenv("OVERLAY_SHOW_MINIMIZE", str(DEFAULT_OVERLAY_SHOW_MINIMIZE)).lower() == "true"
+        )
 
         # Macro & Keybind Settings
         self.macros_enabled = (
@@ -231,9 +275,11 @@ class Config:
             os.getenv("MACRO_SAFETY_UNDERSTOOD", str(DEFAULT_MACRO_SAFETY_UNDERSTOOD)).lower()
             == "true"
         )
-        self.max_macro_repeat = int(os.getenv("MAX_MACRO_REPEAT", DEFAULT_MAX_MACRO_REPEAT))
-        self.macro_execution_timeout = int(
-            os.getenv("MACRO_EXECUTION_TIMEOUT", DEFAULT_MACRO_EXECUTION_TIMEOUT)
+        self.max_macro_repeat = _env_int(
+            "MAX_MACRO_REPEAT", DEFAULT_MAX_MACRO_REPEAT, positive=True
+        )
+        self.macro_execution_timeout = _env_int(
+            "MACRO_EXECUTION_TIMEOUT", DEFAULT_MACRO_EXECUTION_TIMEOUT, positive=True
         )
 
         # Extended Settings (stored in separate JSON files)
@@ -272,8 +318,13 @@ class Config:
             self._protect_file(self.keybinds_file)
             if self.keybinds_file.exists():
                 with open(self.keybinds_file, "r", encoding="utf-8") as f:
-                    self.keybinds = json.load(f)
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    self.keybinds = loaded
                     logger.info(f"Loaded {len(self.keybinds)} keybinds from {self.keybinds_file}")
+                else:
+                    logger.warning("Keybinds file did not contain a JSON object; using defaults")
+                    self.keybinds = {}
             else:
                 logger.info("No keybinds file found, using defaults")
                 self.keybinds = {}
@@ -287,8 +338,13 @@ class Config:
             self._protect_file(self.macros_file)
             if self.macros_file.exists():
                 with open(self.macros_file, "r", encoding="utf-8") as f:
-                    self.macros = json.load(f)
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    self.macros = loaded
                     logger.info(f"Loaded {len(self.macros)} macros from {self.macros_file}")
+                else:
+                    logger.warning("Macros file did not contain a JSON object; using defaults")
+                    self.macros = {}
             else:
                 logger.info("No macros file found, using defaults")
                 self.macros = {}
@@ -302,8 +358,13 @@ class Config:
             self._protect_file(self.theme_file)
             if self.theme_file.exists():
                 with open(self.theme_file, "r", encoding="utf-8") as f:
-                    self.theme = json.load(f)
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    self.theme = loaded
                     logger.info(f"Loaded theme from {self.theme_file}")
+                else:
+                    logger.warning("Theme file did not contain a JSON object; using defaults")
+                    self.theme = {}
             else:
                 logger.info("No theme file found, using defaults")
                 self.theme = {}
@@ -433,6 +494,15 @@ class Config:
                 except CredentialStoreError as exc:
                     logger.error("Not saving configuration: AI_API_KEY vault write failed: %s", exc)
                     return False
+            elif not self.ai_api_key and self._vaulted_api_key:
+                try:
+                    self.credential_store.delete("AI_API_KEY")
+                    self._vaulted_api_key = None
+                except CredentialStoreError as exc:
+                    logger.error(
+                        "Not saving configuration: AI_API_KEY vault delete failed: %s", exc
+                    )
+                    return False
 
             # Keep keys this method doesn't manage (e.g. the migrations'
             # schema_version), but never carry a plaintext key forward.
@@ -502,6 +572,9 @@ class Config:
         self.ai_provider = DEFAULT_AI_PROVIDER
         self.ollama_host = DEFAULT_OLLAMA_HOST
         self.ollama_model = DEFAULT_OLLAMA_MODEL
+        self.ai_api_key = None
+        self.ai_base_url = None
+        self.ai_model = None
         self.overlay_hotkey = DEFAULT_OVERLAY_HOTKEY
         self.check_interval = DEFAULT_CHECK_INTERVAL
         self.overlay_x = DEFAULT_OVERLAY_X
@@ -510,6 +583,9 @@ class Config:
         self.overlay_height = DEFAULT_OVERLAY_HEIGHT
         self.overlay_minimized = DEFAULT_OVERLAY_MINIMIZED
         self.overlay_opacity = DEFAULT_OVERLAY_OPACITY
+        self.overlay_stay_on_top = DEFAULT_OVERLAY_STAY_ON_TOP
+        self.overlay_edge_snapping = DEFAULT_OVERLAY_EDGE_SNAPPING
+        self.overlay_show_minimize = DEFAULT_OVERLAY_SHOW_MINIMIZE
         self.macros_enabled = DEFAULT_MACROS_ENABLED
         self.macro_safety_understood = DEFAULT_MACRO_SAFETY_UNDERSTOOD
         self.max_macro_repeat = DEFAULT_MAX_MACRO_REPEAT
@@ -560,8 +636,13 @@ class Config:
                 for line in f:
                     line = line.strip()
                     if line and not line.startswith("#") and "=" in line:
+                        if line.startswith("export "):
+                            line = line[len("export ") :].strip()
                         key, value = line.split("=", 1)
-                        existing_content[key.strip()] = value.strip()
+                        val = value.strip()
+                        if len(val) >= 2 and val[0] == val[-1] and val[0] in ("'", '"'):
+                            val = val[1:-1]
+                        existing_content[key.strip()] = val
 
         # Callers always pass the value they want persisted.
         existing_content["OVERLAY_HOTKEY"] = overlay_hotkey
@@ -632,7 +713,15 @@ class Config:
                 lines.append(f"AI_MODEL={ai_model}")
             lines.append("")
 
-        if "OVERLAY_X" in existing_content:
+        overlay_keys = (
+            "OVERLAY_X",
+            "OVERLAY_Y",
+            "OVERLAY_WIDTH",
+            "OVERLAY_HEIGHT",
+            "OVERLAY_MINIMIZED",
+            "OVERLAY_OPACITY",
+        )
+        if any(k in existing_content for k in overlay_keys):
             lines += [
                 "# Overlay Window Settings",
                 f"OVERLAY_X={existing_content.get('OVERLAY_X', '100')}",

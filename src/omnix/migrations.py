@@ -91,8 +91,9 @@ class MigrationManager:
         if previous == self.target_version:
             return MigrationResult(previous, previous, None)
 
-        backup = self._backup(previous)
+        backup: Path | None = None
         try:
+            backup = self._backup(previous)
             for version in range(previous + 1, self.target_version + 1):
                 step = self._steps.get(version)
                 if step is None:
@@ -111,7 +112,15 @@ class MigrationManager:
             return 0
         try:
             state = json.loads(self.state_path.read_text(encoding="utf-8"))
-            return int(state.get("schema_version", 0))
+            if not isinstance(state, dict):
+                raise ValueError("migration state must be a JSON object")
+            raw_version = state.get("schema_version", 0)
+            if isinstance(raw_version, bool):
+                raise ValueError("schema_version cannot be a boolean")
+            version = int(raw_version)
+            if version < 0:
+                raise ValueError("schema_version cannot be negative")
+            return version
         except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
             raise MigrationError(f"Invalid migration state at {self.state_path}: {exc}") from exc
 
@@ -122,9 +131,15 @@ class MigrationManager:
         if not sources:
             return None
 
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-        destination = self.config_dir / "backups" / f"schema-{previous_version}-{stamp}"
-        destination.mkdir(parents=True, exist_ok=False)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
+        backups_root = self.config_dir / "backups"
+        backups_root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        destination = backups_root / f"schema-{previous_version}-{stamp}"
+        counter = 1
+        while destination.exists():
+            destination = backups_root / f"schema-{previous_version}-{stamp}-{counter}"
+            counter += 1
+        destination.mkdir(mode=0o700, parents=True, exist_ok=False)
         for source in sources:
             target = destination / source.name
             if source.is_dir():
@@ -151,11 +166,12 @@ class MigrationManager:
             return
         value = json.loads(path.read_text(encoding="utf-8"))
         if isinstance(value, list):
-            normalized = {
-                str(item.get("id", f"macro-{index}")): item
-                for index, item in enumerate(value)
-                if isinstance(item, dict)
-            }
+            normalized = {}
+            for index, item in enumerate(value):
+                if isinstance(item, dict):
+                    raw_id = item.get("id")
+                    key = str(raw_id) if raw_id not in (None, "") else f"macro-{index}"
+                    normalized[key] = item
             _atomic_json(path, normalized)
 
     def _normalize_config(self) -> None:
@@ -165,7 +181,7 @@ class MigrationManager:
         value = json.loads(path.read_text(encoding="utf-8"))
         if not isinstance(value, dict):
             raise MigrationError("config.json must contain a JSON object")
-        value["schema_version"] = CURRENT_SCHEMA_VERSION
+        value["schema_version"] = 3
         if value.get("ai_provider") in {"openai", "anthropic", "gemini"}:
             value["ai_provider"] = "ollama"
         _atomic_json(path, value)

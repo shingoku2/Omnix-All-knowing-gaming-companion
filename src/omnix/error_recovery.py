@@ -66,16 +66,18 @@ class ErrorRecovery:
         """Make safe API call with retry logic"""
         import time
 
-        for attempt in range(max_retries):
+        attempts = max(1, max_retries)
+        sleep_delay = max(0.0, retry_delay)
+        for attempt in range(attempts):
             try:
                 return api_func()
             except Exception as e:
                 logger.warning(f"API call attempt {attempt + 1} failed: {e}")
 
-                if attempt < max_retries - 1:
-                    time.sleep(retry_delay)
+                if attempt < attempts - 1:
+                    time.sleep(sleep_delay)
                 else:
-                    logger.error(f"All API call attempts failed after {max_retries} tries")
+                    logger.error(f"All API call attempts failed after {attempts} tries")
 
         return default_response
 
@@ -92,7 +94,8 @@ def error_boundary(
                 return func(*args, **kwargs)
             except Exception as e:
                 if log_errors:
-                    logger.error(f"Error in {feature_name}.{func.__name__}: {e}")
+                    func_name = getattr(func, "__name__", repr(func))
+                    logger.error(f"Error in {feature_name}.{func_name}: {e}")
                     logger.debug(traceback.format_exc())
 
                 return fallback_return

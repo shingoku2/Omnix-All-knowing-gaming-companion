@@ -92,8 +92,11 @@ class MacroAIGenerator:
 
             # Get AI response
             logger.debug(f"Requesting macro generation from AI: {description}")
-            response = self.ai_router.chat(
+            raw_response = self.ai_router.chat(
                 [{"role": "user", "content": prompt}], model=None  # Use default model
+            )
+            response = (
+                raw_response.get("content", "") if isinstance(raw_response, dict) else raw_response
             )
 
             # Extract JSON from response
@@ -136,7 +139,10 @@ class MacroAIGenerator:
 
             # Get AI response
             logger.debug(f"Requesting macro refinement from AI: {instruction}")
-            response = self.ai_router.chat([{"role": "user", "content": prompt}], model=None)
+            raw_response = self.ai_router.chat([{"role": "user", "content": prompt}], model=None)
+            response = (
+                raw_response.get("content", "") if isinstance(raw_response, dict) else raw_response
+            )
 
             # Extract JSON from response
             macro_data = self._extract_json_from_response(response)
@@ -150,10 +156,14 @@ class MacroAIGenerator:
                 error_list = "\n".join(f"  • {e}" for e in errors)
                 return None, f"❌ Refined macro has errors:\n{error_list}"
 
-            # Convert to Macro object, preserving ID
+            # Convert to Macro object, preserving identity, scope, and safety limits
             refined_macro = self._convert_to_macro(macro_data)
-            refined_macro.id = macro.id  # Keep original ID
-            refined_macro.created_at = macro.created_at  # Keep original creation time
+            refined_macro.id = macro.id
+            refined_macro.created_at = macro.created_at
+            refined_macro.game_profile_id = macro.game_profile_id
+            refined_macro.enabled = macro.enabled
+            refined_macro.max_repeat = macro.max_repeat
+            refined_macro.execution_timeout = macro.execution_timeout
 
             return refined_macro, "✅ Macro refined successfully!"
 
@@ -206,39 +216,53 @@ Apply the refinement while keeping the macro's core functionality.
 
 IMPORTANT: Return ONLY the JSON object, nothing else."""
 
-    def _extract_json_from_response(self, response: str) -> Optional[dict]:
+    def _extract_json_from_response(self, response: object) -> Optional[dict]:
         """
-        Extract JSON from AI response
+        Extract JSON object from AI response (accepts raw string or AIRouter response dict).
 
         Args:
-            response: Raw AI response text
+            response: Raw AI response text or response dict containing 'content'
 
         Returns:
             Parsed JSON dict or None
         """
         try:
-            # Try to find JSON in response
+            if isinstance(response, dict):
+                response = response.get("content", "")
+            if not isinstance(response, str) or not response.strip():
+                return None
+
             # First try direct parsing
             try:
-                return json.loads(response.strip())
+                parsed = json.loads(response.strip())
+                if isinstance(parsed, dict):
+                    return parsed
             except json.JSONDecodeError as e:
                 logger.debug(f"Direct JSON parsing failed: {e}")
 
-            # Try removing markdown code blocks
-            if "```json" in response:
-                json_text = response.split("```json")[1].split("```")[0].strip()
-                return json.loads(json_text)
+            # Try fenced markdown code blocks
+            for fence in ("```json", "```"):
+                if fence in response:
+                    parts = response.split(fence)
+                    if len(parts) > 1:
+                        json_text = parts[1].split("```")[0].strip()
+                        try:
+                            parsed = json.loads(json_text)
+                            if isinstance(parsed, dict):
+                                return parsed
+                        except json.JSONDecodeError:
+                            pass
 
-            if "```" in response:
-                json_text = response.split("```")[1].split("```")[0].strip()
-                return json.loads(json_text)
-
-            # Try to find JSON object in response
-            import re
-
-            json_match = re.search(r"\{.*\}", response, re.DOTALL)
-            if json_match:
-                return json.loads(json_match.group())
+            # Try to find a JSON object anywhere in the response
+            decoder = json.JSONDecoder()
+            for idx, ch in enumerate(response):
+                if ch == "{":
+                    try:
+                        parsed, _ = decoder.raw_decode(response[idx:])
+                        if isinstance(parsed, dict):
+                            return parsed
+                    except json.JSONDecodeError:
+                        continue
 
             logger.warning(f"Could not extract JSON from response: {response[:200]}")
             return None
@@ -257,39 +281,61 @@ IMPORTANT: Return ONLY the JSON object, nothing else."""
         Returns:
             Tuple of (is_valid, error_list)
         """
+        if not isinstance(macro_data, dict):
+            return False, ["Macro data must be a JSON object"]
+
         errors = []
 
         # Check required fields
-        if "name" not in macro_data or not macro_data.get("name"):
+        if (
+            "name" not in macro_data
+            or not isinstance(macro_data.get("name"), str)
+            or not macro_data["name"].strip()
+        ):
             errors.append("Missing or empty 'name' field")
 
-        if "description" not in macro_data:
+        if "description" not in macro_data or not isinstance(macro_data.get("description"), str):
             errors.append("Missing 'description' field")
 
-        if "steps" not in macro_data or not isinstance(macro_data.get("steps"), list):
-            errors.append("Missing or invalid 'steps' field")
+        repeat = macro_data.get("repeat", 1)
+        if isinstance(repeat, bool) or not isinstance(repeat, int) or repeat < 1:
+            errors.append("Field 'repeat' must be an integer >= 1")
 
-        if len(macro_data.get("steps", [])) == 0:
+        steps = macro_data.get("steps")
+        if not isinstance(steps, list):
+            errors.append("Missing or invalid 'steps' field")
+            return False, errors
+
+        if len(steps) == 0:
             errors.append("Macro must have at least one step")
 
         # Validate steps
         valid_types = [e.value for e in MacroStepType]
-        for i, step in enumerate(macro_data.get("steps", [])):
+        for i, step in enumerate(steps):
+            if not isinstance(step, dict):
+                errors.append(f"Step {i+1}: Step must be a JSON object")
+                continue
+
             if "type" not in step:
                 errors.append(f"Step {i+1}: Missing 'type' field")
                 continue
 
             if step["type"] not in valid_types:
                 errors.append(f"Step {i+1}: Invalid type '{step['type']}'")
+                continue
 
             # Validate step-specific fields
-            if step["type"] in ["key_press", "key_down", "key_up"]:
+            if step["type"] in ["key_press", "key_down", "key_up", "key_sequence"]:
                 if not step.get("key"):
                     errors.append(f"Step {i+1}: Key steps require 'key' field")
 
             if step["type"] == "mouse_click":
                 if step.get("button") not in ["left", "right", "middle"]:
                     errors.append(f"Step {i+1}: Invalid button '{step.get('button')}'")
+
+            if step["type"] in ["mouse_move", "mouse_scroll"]:
+                if step.get("x") is None or step.get("y") is None:
+                    errors.append(f"Step {i+1}: Mouse step requires 'x' and 'y' coordinates")
 
         return len(errors) == 0, errors
 
@@ -308,19 +354,24 @@ IMPORTANT: Return ONLY the JSON object, nothing else."""
         # Create steps
         steps = []
         for step_data in macro_data.get("steps", []):
+            duration_ms = step_data.get("duration_ms")
+            scroll_amount = step_data.get("scroll_amount")
+            jitter_ms = step_data.get("delay_jitter_ms")
+            meta = step_data.get("meta")
             step = MacroStep(
                 type=step_data.get("type", "delay"),
                 key=step_data.get("key"),
-                duration_ms=step_data.get("duration_ms", 0),
+                duration_ms=int(duration_ms) if duration_ms is not None else 0,
                 button=step_data.get("button"),
                 x=step_data.get("x"),
                 y=step_data.get("y"),
-                scroll_amount=step_data.get("scroll_amount", 0),
-                meta=step_data.get("meta", {}),
-                delay_jitter_ms=step_data.get("delay_jitter_ms", 0),
+                scroll_amount=int(scroll_amount) if scroll_amount is not None else 0,
+                meta=dict(meta) if isinstance(meta, dict) else {},
+                delay_jitter_ms=int(jitter_ms) if jitter_ms is not None else 0,
             )
             steps.append(step)
 
+        macro_jitter = macro_data.get("delay_jitter_ms")
         # Create macro
         macro = Macro(
             id=str(uuid.uuid4()),
@@ -328,9 +379,9 @@ IMPORTANT: Return ONLY the JSON object, nothing else."""
             description=macro_data.get("description", ""),
             steps=steps,
             game_profile_id=None,
-            repeat=macro_data.get("repeat", 1),
-            randomize_delay=macro_data.get("randomize_delay", False),
-            delay_jitter_ms=macro_data.get("delay_jitter_ms", 0),
+            repeat=int(macro_data.get("repeat") or 1),
+            randomize_delay=bool(macro_data.get("randomize_delay", False)),
+            delay_jitter_ms=int(macro_jitter) if macro_jitter is not None else 0,
             enabled=True,
         )
 

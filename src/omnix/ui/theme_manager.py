@@ -55,7 +55,7 @@ class OmnixThemeManager:
 
         # Initialize design system
         self.tokens = OmnixDesignTokens()
-        self.design_system = OmnixDesignSystem()
+        self.design_system = OmnixDesignSystem(custom_tokens=self.tokens)
 
         # Callbacks for UI updates
         self._update_callbacks: List[Callable] = []
@@ -103,34 +103,32 @@ class OmnixThemeManager:
             data: Theme configuration dictionary
         """
         tokens_data = data.get("tokens", {})
+        defaults = OmnixDesignTokens()
+        self._customized_tokens.clear()
 
-        # Load color customizations
-        if "colors" in tokens_data:
-            for key, value in tokens_data["colors"].items():
-                if hasattr(self.tokens.colors, key):
-                    setattr(self.tokens.colors, key, value)
-                    self._customized_tokens.add(f"colors.{key}")
+        saved_modified = data.get("customizations", {}).get("modified_tokens")
+        has_explicit_modified = isinstance(saved_modified, list)
 
-        # Load typography customizations
-        if "typography" in tokens_data:
-            for key, value in tokens_data["typography"].items():
-                if hasattr(self.tokens.typography, key):
-                    setattr(self.tokens.typography, key, value)
-                    self._customized_tokens.add(f"typography.{key}")
+        category_map = (
+            ("colors", self.tokens.colors, defaults.colors),
+            ("typography", self.tokens.typography, defaults.typography),
+            ("spacing", self.tokens.spacing, defaults.spacing),
+            ("radius", self.tokens.radius, defaults.radius),
+        )
 
-        # Load spacing customizations
-        if "spacing" in tokens_data:
-            for key, value in tokens_data["spacing"].items():
-                if hasattr(self.tokens.spacing, key):
-                    setattr(self.tokens.spacing, key, value)
-                    self._customized_tokens.add(f"spacing.{key}")
-
-        # Load radius customizations
-        if "radius" in tokens_data:
-            for key, value in tokens_data["radius"].items():
-                if hasattr(self.tokens.radius, key):
-                    setattr(self.tokens.radius, key, value)
-                    self._customized_tokens.add(f"radius.{key}")
+        for category_name, target_obj, default_obj in category_map:
+            category_values = tokens_data.get(category_name, {})
+            if not isinstance(category_values, dict):
+                continue
+            for key, value in category_values.items():
+                if hasattr(target_obj, key):
+                    setattr(target_obj, key, value)
+                    token_path = f"{category_name}.{key}"
+                    if has_explicit_modified:
+                        if token_path in saved_modified:
+                            self._customized_tokens.add(token_path)
+                    elif value != getattr(default_obj, key):
+                        self._customized_tokens.add(token_path)
 
         logger.info(f"Loaded {len(self._customized_tokens)} customized tokens")
 
@@ -292,6 +290,7 @@ class OmnixThemeManager:
         """Reset all tokens to default values."""
         logger.info("Resetting theme to defaults")
         self.tokens = OmnixDesignTokens()
+        self.design_system.tokens = self.tokens
         self._customized_tokens.clear()
         self._notify_observers()
 
@@ -371,7 +370,8 @@ class OmnixThemeManager:
         """
         if callback not in self._update_callbacks:
             self._update_callbacks.append(callback)
-            logger.debug(f"Added theme update callback: {callback.__name__}")
+            cb_name = getattr(callback, "__name__", repr(callback))
+            logger.debug(f"Added theme update callback: {cb_name}")
 
     def remove_update_callback(self, callback: Callable):
         """
@@ -382,15 +382,17 @@ class OmnixThemeManager:
         """
         if callback in self._update_callbacks:
             self._update_callbacks.remove(callback)
-            logger.debug(f"Removed theme update callback: {callback.__name__}")
+            cb_name = getattr(callback, "__name__", repr(callback))
+            logger.debug(f"Removed theme update callback: {cb_name}")
 
     def _notify_observers(self):
         """Notify all observers that theme has changed."""
-        for callback in self._update_callbacks:
+        for callback in list(self._update_callbacks):
             try:
                 callback()
             except Exception as e:
-                logger.error(f"Error in theme update callback {callback.__name__}: {e}")
+                cb_name = getattr(callback, "__name__", repr(callback))
+                logger.error(f"Error in theme update callback {cb_name}: {e}")
 
     # ==================== Utility Methods ====================
 

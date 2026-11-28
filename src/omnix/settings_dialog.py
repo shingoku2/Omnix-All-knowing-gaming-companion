@@ -249,9 +249,16 @@ class TabbedSettingsDialog(QDialog):
 
             overlay_appearance = self.overlay_appearance_tab.get_overlay_settings()
             self.config.overlay_opacity = overlay_appearance["opacity"]
+            self.config.overlay_stay_on_top = overlay_appearance["stay_on_top"]
+            self.config.overlay_edge_snapping = overlay_appearance["edge_snapping"]
+            self.config.overlay_show_minimize = overlay_appearance["show_minimize"]
 
-            # Save provider configuration
-            provider_saved = self.providers_tab.save_provider_config()
+            # Save provider configuration (emits provider_config_changed via ProvidersTab)
+            self.providers_tab.blockSignals(True)
+            try:
+                provider_saved = self.providers_tab.save_provider_config()
+            finally:
+                self.providers_tab.blockSignals(False)
             if not provider_saved:
                 # If provider config save failed, don't proceed
                 return
@@ -319,6 +326,23 @@ class TabbedSettingsDialog(QDialog):
         except Exception as e:
             logger.error(f"Error saving settings: {e}", exc_info=True)
             QMessageBox.critical(self, "Save Error", f"Failed to save settings:\n{str(e)}")
+
+    def cleanup_threads(self):
+        """Clean up background threads owned by child tabs."""
+        if hasattr(self, "providers_tab") and hasattr(self.providers_tab, "cleanup_threads"):
+            self.providers_tab.cleanup_threads()
+        if hasattr(self, "knowledge_packs_tab") and hasattr(
+            self.knowledge_packs_tab, "cleanup_threads"
+        ):
+            self.knowledge_packs_tab.cleanup_threads()
+
+    def done(self, result: int) -> None:
+        self.cleanup_threads()
+        super().done(result)
+
+    def closeEvent(self, event) -> None:
+        self.cleanup_threads()
+        super().closeEvent(event)
 
     def apply_dialog_theme(self):
         """Apply theme styling to the dialog"""

@@ -116,6 +116,8 @@ class KeybindManager(QObject):
         self.callbacks: Dict[str, Callable] = {}
         self.listener: Optional[keyboard.Listener] = None
         self.active_hotkeys: Dict[str, HotKey] = {}
+        self._hotkey_specs: Dict[str, str] = {}
+        self.active_game_profile_id: Optional[str] = None
         self.currently_pressed: Set = set()
         self._hotkey_triggered.connect(self._dispatch_action)
 
@@ -169,14 +171,17 @@ class KeybindManager(QObject):
         if action not in self.keybinds:
             return False
 
-        # Unregister hotkey if it was system-wide
-        if action in self.active_hotkeys:
-            self._unregister_hotkey(action)
+        # Unregister hotkey if it was system-wide (also clears its stored spec)
+        self._unregister_hotkey(action)
 
         # Remove keybind and callback
         del self.keybinds[action]
         if action in self.callbacks:
             del self.callbacks[action]
+
+        # Keep macro_keybinds synchronized when a macro_<id> action is removed directly
+        if action.startswith("macro_"):
+            self.macro_keybinds.pop(action[len("macro_") :], None)
 
         logger.info(f"Unregistered keybind: {action}")
         return True
@@ -193,12 +198,26 @@ class KeybindManager(QObject):
             True if conflict exists, False otherwise
         """
         normalized_keys = self._normalize_keys(keys)
+        exclude_macro_scope: Optional[str] = None
+        if exclude_action and exclude_action.startswith("macro_"):
+            macro_kb = self.macro_keybinds.get(exclude_action[len("macro_") :])
+            if macro_kb is not None:
+                exclude_macro_scope = macro_kb.game_profile_id
 
         # Check regular keybinds
         for action, keybind in self.keybinds.items():
             if action == exclude_action:
                 continue
             if self._normalize_keys(keybind.keys) == normalized_keys:
+                # Two game-specific macros for DIFFERENT games do not conflict
+                if exclude_macro_scope is not None and action.startswith("macro_"):
+                    other_macro = self.macro_keybinds.get(action[len("macro_") :])
+                    if (
+                        other_macro is not None
+                        and other_macro.game_profile_id is not None
+                        and other_macro.game_profile_id != exclude_macro_scope
+                    ):
+                        continue
                 return True
 
         # Also check macro keybinds for conflicts
@@ -207,6 +226,12 @@ class KeybindManager(QObject):
             if exclude_action in (macro_id, f"macro_{macro_id}"):
                 continue
             if self._normalize_keys(macro_keybind.keys) == normalized_keys:
+                if (
+                    exclude_macro_scope is not None
+                    and macro_keybind.game_profile_id is not None
+                    and macro_keybind.game_profile_id != exclude_macro_scope
+                ):
+                    continue
                 return True
 
         return False
@@ -226,7 +251,7 @@ class KeybindManager(QObject):
         normalized_keys = self._normalize_keys(keys)
 
         for action, keybind in self.keybinds.items():
-            if action == exclude_action:
+            if action == exclude_action or (exclude_action and action == f"macro_{exclude_action}"):
                 continue
             if self._normalize_keys(keybind.keys) == normalized_keys:
                 conflicts.append(keybind)
@@ -253,6 +278,9 @@ class KeybindManager(QObject):
 
         try:
             self.listener = keyboard.Listener(on_press=self._on_press, on_release=self._on_release)
+            # Hotkeys registered before the listener existed were built from raw
+            # keys; rebuild them so they match canonicalized incoming events.
+            self._rebuild_hotkeys()
             self.listener.start()
             logger.info("Started global hotkey listener")
             return True
@@ -272,9 +300,15 @@ class KeybindManager(QObject):
         if not PYNPUT_AVAILABLE:
             return
 
+        # Remember the source combination so hotkeys can be re-canonicalized
+        # once a listener exists (canonical() is a listener method).
+        self._hotkey_specs[action] = keys
+
         try:
-            # Parse key combination
-            key_combo = self._parse_keys(keys)
+            # Parse key combination and canonicalize it with the same rules
+            # applied to incoming key events, otherwise special keys (F1 ->
+            # KeyCode) and Windows Ctrl/Alt variants would never match.
+            key_combo = {self._canonical_key(k) for k in self._parse_keys(keys)}
 
             # Create hotkey
             def on_activate():
@@ -289,26 +323,54 @@ class KeybindManager(QObject):
 
     def _unregister_hotkey(self, action: str):
         """Unregister a system-wide hotkey"""
+        self._hotkey_specs.pop(action, None)
         if action in self.active_hotkeys:
             del self.active_hotkeys[action]
             logger.debug(f"Unregistered hotkey: {action}")
 
+    def _rebuild_hotkeys(self) -> None:
+        """Re-register all hotkeys so their key sets use listener canonicalization."""
+        for action, keys in list(self._hotkey_specs.items()):
+            self._register_hotkey(action, keys)
+
+    def _canonical_key(self, key):
+        """Normalize a pynput key event using listener.canonical() when available."""
+        if self.listener is not None and hasattr(self.listener, "canonical"):
+            try:
+                return self.listener.canonical(key)
+            except Exception:
+                return key
+        return key
+
     def _on_press(self, key):
         """Handle key press events"""
-        self.currently_pressed.add(key)
+        canonical = self._canonical_key(key)
+        self.currently_pressed.add(canonical)
 
-        # Check all active hotkeys
-        for action, hotkey in self.active_hotkeys.items():
-            hotkey.press(key)
+        # Snapshot items so concurrent GUI hotkey registration cannot crash the listener
+        for action, hotkey in list(self.active_hotkeys.items()):
+            hotkey.press(canonical)
 
     def _on_release(self, key):
         """Handle key release events"""
-        if key in self.currently_pressed:
-            self.currently_pressed.remove(key)
+        canonical = self._canonical_key(key)
+        self.currently_pressed.discard(canonical)
 
-        # Check all active hotkeys
-        for action, hotkey in self.active_hotkeys.items():
-            hotkey.release(key)
+        # Snapshot items so concurrent GUI hotkey unregistration cannot crash the listener
+        for action, hotkey in list(self.active_hotkeys.items()):
+            hotkey.release(canonical)
+
+    def set_active_game(self, game_profile_id: Optional[str]) -> None:
+        """Set the currently active game profile ID used to scope macro hotkeys."""
+        self.active_game_profile_id = game_profile_id
+
+    def _is_action_in_scope(self, action: str) -> bool:
+        """Return True if ``action`` is allowed to fire for the active game."""
+        if action.startswith("macro_"):
+            macro_kb = self.macro_keybinds.get(action[len("macro_") :])
+            if macro_kb is not None and macro_kb.game_profile_id is not None:
+                return self.active_game_profile_id == macro_kb.game_profile_id
+        return True
 
     def _trigger_action(self, action: str):
         """Trigger a keybind action.
@@ -320,12 +382,14 @@ class KeybindManager(QObject):
         """
         if action in self.callbacks and action in self.keybinds:
             keybind = self.keybinds[action]
-            if keybind.enabled:
+            if keybind.enabled and self._is_action_in_scope(action):
                 self._hotkey_triggered.emit(action)
 
     def _dispatch_action(self, action: str):
         """Run the registered callback for `action` (executes on this
         QObject's thread via the queued `_hotkey_triggered` connection)."""
+        if not self._is_action_in_scope(action):
+            return
         callback = self.callbacks.get(action)
         if callback is None:
             return
@@ -361,7 +425,9 @@ class KeybindManager(QObject):
                 "shift": Key.shift_l,
                 "alt": Key.alt_l,
                 "win": Key.cmd,
+                "windows": Key.cmd,
                 "cmd": Key.cmd,
+                "command": Key.cmd,
                 "super": Key.cmd,
                 "tab": Key.tab,
                 "esc": Key.esc,
@@ -413,14 +479,15 @@ class KeybindManager(QObject):
         Returns:
             Normalized string (lowercase, sorted)
         """
-        parts = [p.strip().lower() for p in keys.split("+")]
+        parts = [p.strip().lower() for p in keys.split("+") if p.strip()]
 
-        # Normalize key names
+        # Normalize key names consistently with _parse_keys()
         normalize_map = {
             "control": "ctrl",
             "command": "cmd",
             "super": "cmd",
-            "windows": "win",
+            "win": "cmd",
+            "windows": "cmd",
             "return": "enter",
             "escape": "esc",
         }
@@ -460,7 +527,17 @@ class KeybindManager(QObject):
             return False, "Key combination cannot have more than 4 keys"
 
         # Check for valid keys
-        valid_modifiers = {"ctrl", "control", "shift", "alt", "win", "cmd", "super"}
+        valid_modifiers = {
+            "ctrl",
+            "control",
+            "shift",
+            "alt",
+            "win",
+            "windows",
+            "cmd",
+            "command",
+            "super",
+        }
         valid_special = {
             "tab",
             "esc",
@@ -542,6 +619,10 @@ class KeybindManager(QObject):
         success = self.register_keybind(keybind, callback, override=override)
 
         if success:
+            # Replacing an existing binding invokes unregister_keybind() on the
+            # old action, which clears macro_keybinds[macro_id]; restore the
+            # replacement metadata so game scope and persistence stay intact.
+            self.macro_keybinds[macro_keybind.macro_id] = macro_keybind
             logger.info(
                 f"Registered macro keybind: {macro_keybind.macro_id} -> {macro_keybind.keys}"
             )
@@ -648,10 +729,14 @@ class KeybindManager(QObject):
 
     def get_keybinds_for_game(self, game_profile_id: Optional[str] = None) -> List[Keybind]:
         """
-        Get all keybinds available for a game profile
+        Get all enabled keybinds available for a game profile.
+
+        Includes all non-macro keybinds, global macro keybinds
+        (``game_profile_id is None``), and macro keybinds scoped to
+        ``game_profile_id``.
 
         Args:
-            game_profile_id: Game profile ID or None for global
+            game_profile_id: Game profile ID or None for global only
 
         Returns:
             List of Keybind objects
@@ -659,9 +744,14 @@ class KeybindManager(QObject):
         keybinds = []
 
         for action, keybind in self.keybinds.items():
-            # Include global keybinds
-            if keybind.enabled:
-                keybinds.append(keybind)
+            if not keybind.enabled:
+                continue
+            if action.startswith("macro_"):
+                macro_kb = self.macro_keybinds.get(action[len("macro_") :])
+                if macro_kb is not None and macro_kb.game_profile_id is not None:
+                    if macro_kb.game_profile_id != game_profile_id:
+                        continue
+            keybinds.append(keybind)
 
         return keybinds
 

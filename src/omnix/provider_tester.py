@@ -28,12 +28,18 @@ class ProviderTester:
         Returns:
             Tuple of (success: bool, message: str)
         """
+        client = None
         try:
             import ollama
 
             client = ollama.Client(host=base_url, timeout=timeout)
             models_response = client.list()
-            models = models_response.get("models", [])
+            raw_models = (
+                models_response.get("models")
+                if isinstance(models_response, dict) or hasattr(models_response, "get")
+                else getattr(models_response, "models", None)
+            )
+            models = list(raw_models) if raw_models else []
             model_count = len(models)
 
             if model_count == 0:
@@ -43,7 +49,15 @@ class ProviderTester:
                     "ollama pull llama3"
                 )
 
-            model_names = [m.get("model") or m.get("name") or "unknown" for m in models[:5]]
+            model_names = [
+                (
+                    (m.get("model") or m.get("name"))
+                    if hasattr(m, "get")
+                    else (getattr(m, "model", None) or getattr(m, "name", None)) or "unknown"
+                )
+                for m in models[:5]
+            ]
+            model_names = [name or "unknown" for name in model_names]
             model_list = ", ".join(model_names)
             if model_count > 5:
                 model_list += f", ... (+{model_count - 5} more)"
@@ -63,7 +77,13 @@ class ProviderTester:
             error_str = str(e).lower()
             logger.error(f"Ollama connection test failed: {e}")
 
-            if "connection" in error_str or "refused" in error_str:
+            if "timeout" in error_str or "timed out" in error_str or isinstance(e, TimeoutError):
+                return False, (
+                    "❌ Connection Timeout\n\n"
+                    f"Ollama at {base_url} did not respond in time.\n\n"
+                    "Please check if Ollama is running and accessible."
+                )
+            elif "connection" in error_str or "refused" in error_str:
                 return False, (
                     "❌ Cannot connect to Ollama\n\n"
                     f"Failed to reach {base_url}\n\n"
@@ -72,11 +92,14 @@ class ProviderTester:
                     "2. The Ollama daemon is running\n"
                     "3. The host URL is correct"
                 )
-            elif "timeout" in error_str:
-                return False, (
-                    "❌ Connection Timeout\n\n"
-                    f"Ollama at {base_url} did not respond in time.\n\n"
-                    "Please check if Ollama is running and accessible."
-                )
             else:
                 return False, f"❌ Connection Failed\n\n{str(e)}"
+        finally:
+            if client is not None:
+                inner = getattr(client, "_client", None)
+                close_fn = getattr(client, "close", None) or getattr(inner, "close", None)
+                if callable(close_fn):
+                    try:
+                        close_fn()
+                    except Exception:
+                        pass

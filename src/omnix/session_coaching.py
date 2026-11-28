@@ -92,6 +92,12 @@ class SessionCoach:
                 lines.append(f"{i}. {q}")
             lines.append("")
 
+        if answers:
+            lines.append("## Coaching & Answers Given:")
+            for i, a in enumerate(answers[-10:], 1):  # Last 10 answers
+                lines.append(f"{i}. {a}")
+            lines.append("")
+
         if macros:
             lines.append("## Macros Used:")
             for m in set(macros[-5:]):  # Last 5 unique macros
@@ -179,15 +185,14 @@ Keep the tone friendly and encouraging. Format the response with clear sections.
             # Get recent session events for context
             events = self.session_logger.get_recent_events(game_profile_id, limit=30)
 
-            # Format session context
-            context_lines = []
-            if events:
-                context_lines.append("Recent session activity:")
-                for event in events[-10:]:  # Last 10 events
-                    if event.event_type == "question":
-                        context_lines.append(f"- User asked: {event.content}")
-
-            context = "\n".join(context_lines) if context_lines else "No prior session context."
+            # Filter questions before slicing so non-question events don't crowd them out
+            recent_questions = [e.content for e in events if e.event_type == "question"][-10:]
+            if recent_questions:
+                context_lines = ["Recent session activity:"]
+                context_lines.extend(f"- User asked: {q}" for q in recent_questions)
+                context = "\n".join(context_lines)
+            else:
+                context = "No prior session context."
 
             # Create prompt
             game_str = game_name or game_profile_id
@@ -297,7 +302,7 @@ Keep it encouraging and constructive."""
         # Format events for AI
         events_text = self._format_events_for_recap(events)
 
-        prompt = f"""Generate a concise session recap from these events:
+        prompt = f"""Generate a concise session recap for {game_profile_id} from these events:
 
 {events_text}
 
@@ -315,7 +320,10 @@ Keep it brief and actionable."""
                 messages=[{"role": "user", "content": prompt}],
                 provider=self.config.ai_provider,
             )
-            return response["content"]
+            content = response.get("content") if isinstance(response, dict) else None
+            if not isinstance(content, str):
+                raise ValueError("AI response did not contain text content")
+            return content
         except Exception as e:
             return f"Recap unavailable: {str(e)}"
 
@@ -327,7 +335,7 @@ Keep it brief and actionable."""
 
         events_text = self._format_events_for_recap(events)
 
-        prompt = f"""Analyze this session and provide coaching insights:
+        prompt = f"""Analyze this session for {game_profile_id} and provide coaching insights:
 
 {events_text}
 
@@ -344,7 +352,10 @@ Be specific and actionable."""
                 messages=[{"role": "user", "content": prompt}],
                 provider=self.config.ai_provider,
             )
-            return response["content"]
+            content = response.get("content") if isinstance(response, dict) else None
+            if not isinstance(content, str):
+                raise ValueError("AI response did not contain text content")
+            return content
         except Exception as e:
             return f"Insights unavailable: {str(e)}"
 
@@ -358,7 +369,10 @@ Be specific and actionable."""
                 messages=[{"role": "user", "content": prompt}],
                 provider=self.config.ai_provider,
             )
-            return response["content"]
+            content = response.get("content") if isinstance(response, dict) else None
+            if not isinstance(content, str):
+                raise ValueError("AI response did not contain text content")
+            return content
         except Exception as e:
             return f"Coaching tips unavailable: {str(e)}"
 
