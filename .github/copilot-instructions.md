@@ -1,7 +1,7 @@
 # Omnix Gaming Companion - AI Coding Agent Instructions
 
 **Project:** Omnix - All-knowing Gaming Companion  
-**Stack:** Python 3.11+, PyQt6, Ollama-first provider architecture
+**Stack:** Python 3.11.5+, PyQt6, Ollama-first provider architecture
 **Status:** Omnix 3.0 active development
 
 This repository contains the Python/PyQt6 edition only. Rust/Tauri work belongs

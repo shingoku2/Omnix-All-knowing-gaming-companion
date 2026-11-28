@@ -1,6 +1,6 @@
 # Windows build instructions
 
-Use Python 3.11+ and build from a clean virtual environment:
+Use Python 3.11.5+ and build from a clean virtual environment:
 
 ```powershell
 py -3.11 -m venv .venv

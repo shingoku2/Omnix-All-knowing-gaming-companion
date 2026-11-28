@@ -2,7 +2,7 @@
 
 ## Omnix repository context
 
-The merge target is the Python 3.11+ PyQt6 desktop package in `src/omnix`.
+The merge target is the Python 3.11.5+ PyQt6 desktop package in `src/omnix`.
 Review against the current migration, FTS5, platform capability, licensing,
 packaging, and cross-platform CI contracts in `docs/ARCHITECTURE.md` and
 `README.md`. Tauri artifacts are maintained in

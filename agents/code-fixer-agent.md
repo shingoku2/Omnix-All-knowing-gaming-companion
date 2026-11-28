@@ -2,7 +2,7 @@
 
 ## Omnix repository context
 
-Implement against Python 3.11+ and the `src/omnix` package. Use PyQt6 for UI
+Implement against Python 3.11.5+ and the `src/omnix` package. Use PyQt6 for UI
 work, `omnix.ui.tokens` for styling, and preserve the layered boundaries in
 `docs/ARCHITECTURE.md`. Data changes require an idempotent migration and a
 backup-aware test. Do not add React/Tauri code here; make those changes in

@@ -1,7 +1,7 @@
 # Omnix contributor context
 
 Follow [AGENTS.md](AGENTS.md). This repository's canonical 3.0 application is
-the Python 3.11+ PyQt6 package in `src/omnix`. Keep Tauri code in the separate
+the Python 3.11.5+ PyQt6 package in `src/omnix`. Keep Tauri code in the separate
 [Omnix Tauri](https://github.com/shingoku2/Omnix-Tauri) repository and do not
 recreate it here. Do not add flat `src.<module>` imports.
 
@@ -50,3 +50,9 @@ Data-durability conventions (see `tests/unit/test_review_fixes.py`):
 - `AIWorkerThread` emits no signal once interrupted, so `_cleanup_threads`
   must clear `ai_worker` itself and keep still-running workers in
   `_retired_workers`; otherwise a reopened `OverlayWindow` ignores all input.
+
+Dependency security: `requires-python` is `>=3.11.5` because soupsieve 4.x
+(needed for its CVE fixes) requires it; with `>=3.11` uv keeps a vulnerable
+soupsieve 2.x fork for 3.11.0-3.11.4. Audit the lock the way Dependabot sees
+it with `uv export --frozen --all-extras --no-hashes --no-emit-project -o
+<file>` then `pip-audit --no-deps --disable-pip -r <file>`.
