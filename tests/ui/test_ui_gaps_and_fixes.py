@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import QMessageBox
 from omnix.appearance_tabs import AppAppearanceTab
 from omnix.config import Config
 from omnix.credential_store import CredentialStoreError
-from omnix.game_profile import GameProfileStore
+from omnix.game_profile import GameProfile, GameProfileStore
 from omnix.game_profiles_tab import GameProfileDialog, GameProfilesTab
 from omnix.gui import MainWindow, OverlayWindow
 from omnix.keybind_manager import KeybindManager, MacroKeybind
@@ -278,6 +278,46 @@ class TestMainWindowAndOverlayFixes:
         assert appearance_qss == theme_qss
         assert "#FF00AA" in appearance_qss
 
+        window.close()
+
+    def test_main_window_refreshes_profile_store_after_settings_profile_change(
+        self, qtbot, tmp_path, monkeypatch
+    ):
+        monkeypatch.setattr(MainWindow, "_refresh_model_list", lambda self: None)
+        cfg = Config(require_keys=False, config_dir=str(tmp_path))
+        custom_game = {
+            "name": "My Indie Game",
+            "exe": "/games/myindie.exe",
+            "process_name": "myindie.exe",
+        }
+        assistant = MagicMock()
+        assistant.current_game = custom_game
+        detector = MagicMock()
+        detector.detect_running_game.return_value = custom_game
+
+        window = MainWindow(assistant, cfg, object(), OmnixDesignSystem(), detector)
+        qtbot.addWidget(window)
+        assert window.keybind_manager.active_game_profile_id is None
+
+        # Settings mutates its own store (a different instance/dir than the window's).
+        settings_store = GameProfileStore(config_dir=tmp_path / "settings_store")
+        assert settings_store.create_profile(
+            GameProfile(
+                id="my_indie",
+                display_name="My Indie Game",
+                exe_names=["myindie.exe"],
+                system_prompt="Help with My Indie Game.",
+            )
+        )
+        window.settings_dialog = SimpleNamespace(
+            game_profiles_tab=SimpleNamespace(store=settings_store)
+        )
+
+        window._on_game_profiles_changed()
+
+        assert window.profile_store is settings_store
+        assert window.keybind_manager.active_game_profile_id == "my_indie"
+        window.settings_dialog = None
         window.close()
 
 

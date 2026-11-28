@@ -752,8 +752,25 @@ class MainWindow(QMainWindow):
             )
             self.settings_dialog.theme_changed.connect(self._on_theme_changed)
             self.settings_dialog.provider_config_changed.connect(self._on_provider_config_changed)
+            self.settings_dialog.game_profiles_changed.connect(self._on_game_profiles_changed)
         self.settings_dialog.set_current_tab(index)
         self.settings_dialog.exec()
+
+    def _on_game_profiles_changed(self) -> None:
+        """Pick up profile edits from Settings so macro hotkey scoping stays current."""
+        tab = getattr(self.settings_dialog, "game_profiles_tab", None)
+        edited_store = getattr(tab, "store", None)
+        if isinstance(edited_store, GameProfileStore):
+            # Share the exact store Settings mutated; it may live in a
+            # different directory than this window's own snapshot.
+            self.profile_store = edited_store
+        else:
+            config_dir = getattr(self.config, "config_dir", None)
+            self.profile_store = GameProfileStore(
+                config_dir=Path(config_dir) if config_dir is not None else None
+            )
+        if self.current_game:
+            self.keybind_manager.set_active_game(self._resolve_game_profile_id(self.current_game))
 
     def _on_overlay_appearance_changed(self, appearance: dict) -> None:
         if not self.overlay_window:
