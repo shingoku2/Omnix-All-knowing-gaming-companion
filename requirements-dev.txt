@@ -16,8 +16,8 @@ coverage[toml]>=7.16.0
 
 # Code Quality
 flake8>=7.3.0             # Linting
-pylint>=4.0.8             # Advanced linting
-black>=26.5.1             # Code formatting
+pylint>=4.0.9             # Advanced linting
+black>=26.10.1             # Code formatting
 isort>=9.0.1              # Import sorting
 mypy>=2.3.1               # Type checking
 
@@ -29,7 +29,7 @@ pip-audit>=2.10.0         # Dependency vulnerability checking
 freezegun>=1.5.5          # Time mocking
 responses>=0.26.3         # HTTP request mocking
 faker>=40.38.0            # Fake data generation
-filelock>=3.32.5          # Cross-platform file locking
+filelock>=4.2.1          # Cross-platform file locking
 
 # Development Tools
 ipython>=9.17.1           # Enhanced REPL
