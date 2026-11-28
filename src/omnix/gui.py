@@ -389,6 +389,10 @@ class MainWindow(QMainWindow):
         footer = self._build_footer()
         root_layout.addLayout(footer)
 
+        # Reflect any startup-detected game immediately instead of waiting for
+        # the first 5-second detection poll.
+        self._apply_game_ui(self.current_game)
+
         # ── Timers ───────────────────────────────────────────────────────────
         self.stats_timer = QTimer(self)
         self.stats_timer.timeout.connect(self._update_system_stats)
@@ -654,6 +658,22 @@ class MainWindow(QMainWindow):
         self.game_timer.timeout.connect(self._check_game)
         self.game_timer.start(5000)
 
+    def _apply_game_ui(self, detected: Optional[Dict]) -> None:
+        """Update dashboard game labels and keybind scope for ``detected``."""
+        if detected:
+            name = detected.get("name", "Unknown")
+            self.game_status_label.setText(f"GAME: {name.upper()}")
+            self.game_name_label.setText(name.upper())
+            info = detected.get("description", "Game detected. Ask OMNIX for assistance.")
+            self.game_info_label.setText(info)
+            game_id = detected.get("profile_id") or detected.get("id") or detected.get("name")
+            self.keybind_manager.set_active_game(game_id)
+        else:
+            self.game_status_label.setText("NO GAME DETECTED")
+            self.game_name_label.setText("── STANDBY ──")
+            self.game_info_label.setText("Launch a game to begin session tracking.")
+            self.keybind_manager.set_active_game(None)
+
     def _check_game(self) -> None:
         try:
             if self.game_detector:
@@ -663,12 +683,8 @@ class MainWindow(QMainWindow):
 
                 if detected:
                     self._missed_game_polls = 0
-                    name = detected.get("name", "Unknown")
                     self.current_game = detected
-                    self.game_status_label.setText(f"GAME: {name.upper()}")
-                    self.game_name_label.setText(name.upper())
-                    info = detected.get("description", "Game detected. Ask OMNIX for assistance.")
-                    self.game_info_label.setText(info)
+                    self._apply_game_ui(detected)
                 else:
                     if self.current_game is not None:
                         self._missed_game_polls += 1
@@ -678,9 +694,7 @@ class MainWindow(QMainWindow):
                             return
                     self._missed_game_polls = 0
                     self.current_game = None
-                    self.game_status_label.setText("NO GAME DETECTED")
-                    self.game_name_label.setText("── STANDBY ──")
-                    self.game_info_label.setText("Launch a game to begin session tracking.")
+                    self._apply_game_ui(None)
 
                 if new_name != prev_name and self.ai_assistant is not None:
                     set_game = getattr(self.ai_assistant, "set_current_game", None)

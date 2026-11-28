@@ -117,6 +117,7 @@ class KeybindManager(QObject):
         self.listener: Optional[keyboard.Listener] = None
         self.active_hotkeys: Dict[str, HotKey] = {}
         self._hotkey_specs: Dict[str, str] = {}
+        self.active_game_profile_id: Optional[str] = None
         self.currently_pressed: Set = set()
         self._hotkey_triggered.connect(self._dispatch_action)
 
@@ -359,6 +360,18 @@ class KeybindManager(QObject):
         for action, hotkey in list(self.active_hotkeys.items()):
             hotkey.release(canonical)
 
+    def set_active_game(self, game_profile_id: Optional[str]) -> None:
+        """Set the currently active game profile ID used to scope macro hotkeys."""
+        self.active_game_profile_id = game_profile_id
+
+    def _is_action_in_scope(self, action: str) -> bool:
+        """Return True if ``action`` is allowed to fire for the active game."""
+        if action.startswith("macro_"):
+            macro_kb = self.macro_keybinds.get(action[len("macro_") :])
+            if macro_kb is not None and macro_kb.game_profile_id is not None:
+                return self.active_game_profile_id == macro_kb.game_profile_id
+        return True
+
     def _trigger_action(self, action: str):
         """Trigger a keybind action.
 
@@ -369,12 +382,14 @@ class KeybindManager(QObject):
         """
         if action in self.callbacks and action in self.keybinds:
             keybind = self.keybinds[action]
-            if keybind.enabled:
+            if keybind.enabled and self._is_action_in_scope(action):
                 self._hotkey_triggered.emit(action)
 
     def _dispatch_action(self, action: str):
         """Run the registered callback for `action` (executes on this
         QObject's thread via the queued `_hotkey_triggered` connection)."""
+        if not self._is_action_in_scope(action):
+            return
         callback = self.callbacks.get(action)
         if callback is None:
             return

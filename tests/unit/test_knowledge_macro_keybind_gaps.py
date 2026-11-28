@@ -520,3 +520,51 @@ class TestMacroGeneratorManagerRunnerAndKeybinds:
         assert mgr.macro_keybinds["m_combo"].game_profile_id == "elden_ring"
         assert any(k.action == "macro_m_combo" for k in mgr.get_keybinds_for_game("elden_ring"))
         assert not any(k.action == "macro_m_combo" for k in mgr.get_keybinds_for_game("valorant"))
+
+    def test_shared_macro_hotkey_dispatches_only_for_active_game(self):
+        mgr = KeybindManager(capabilities=SimpleNamespace(global_hotkeys=False))
+        fired = []
+        mk_elden = MacroKeybind(
+            macro_id="m_elden",
+            keys="ctrl+1",
+            description="Heal",
+            system_wide=True,
+            game_profile_id="elden_ring",
+        )
+        mk_val = MacroKeybind(
+            macro_id="m_val",
+            keys="ctrl+1",
+            description="Buy",
+            system_wide=True,
+            game_profile_id="valorant",
+        )
+        mk_global = MacroKeybind(
+            macro_id="m_global",
+            keys="ctrl+2",
+            description="Global",
+            system_wide=True,
+            game_profile_id=None,
+        )
+        assert mgr.register_macro_keybind(mk_elden, lambda: fired.append("elden")) is True
+        assert mgr.register_macro_keybind(mk_val, lambda: fired.append("val")) is True
+        assert mgr.register_macro_keybind(mk_global, lambda: fired.append("global")) is True
+
+        # With no active game, game-scoped macros do not dispatch; global does
+        mgr._dispatch_action("macro_m_elden")
+        mgr._dispatch_action("macro_m_val")
+        mgr._dispatch_action("macro_m_global")
+        assert fired == ["global"]
+
+        # With elden_ring active, only elden_ring dispatches
+        fired.clear()
+        mgr.set_active_game("elden_ring")
+        mgr._dispatch_action("macro_m_elden")
+        mgr._dispatch_action("macro_m_val")
+        assert fired == ["elden"]
+
+        # With valorant active, only valorant dispatches
+        fired.clear()
+        mgr.set_active_game("valorant")
+        mgr._dispatch_action("macro_m_elden")
+        mgr._dispatch_action("macro_m_val")
+        assert fired == ["val"]

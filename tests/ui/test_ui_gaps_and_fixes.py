@@ -236,6 +236,11 @@ class TestMainWindowAndOverlayFixes:
         window = MainWindow(assistant, cfg, object(), OmnixDesignSystem(), detector)
         qtbot.addWidget(window)
 
+        # Startup game is reflected in UI labels immediately (before first poll)
+        assert window.game_status_label.text() == "GAME: ELDEN RING"
+        assert window.game_name_label.text() == "ELDEN RING"
+        assert window.keybind_manager.active_game_profile_id == "Elden Ring"
+
         # First poll sees the same startup game -> must NOT wipe chat via set_current_game
         window._check_game()
         assistant.set_current_game.assert_not_called()
@@ -314,6 +319,7 @@ class TestSettingsTabsAndDialogsFixes:
         assert updated.macro_id == macro.id
         assert updated.enabled is False
         assert updated.system_wide is False
+        assert updated.game_profile_id == "elden_ring"
 
     def test_app_appearance_restore_defaults_clears_nested_layouts(
         self, qtbot, tmp_path, monkeypatch
@@ -526,6 +532,7 @@ class TestSettingsTabsAndDialogsFixes:
         monkeypatch.setattr(kpt_mod, "KnowledgePackDialog", lambda *a, **kw: fake_dialog)
 
         tab.edit_pack()
+        fake_dialog.exec.assert_not_called()
         tab.index.remove_pack.assert_not_called()
         tab.store.save_pack.assert_not_called()
         assert info_mock.call_count == 2

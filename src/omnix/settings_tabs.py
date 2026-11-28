@@ -541,8 +541,13 @@ class KeybindEditDialog(QDialog):
                     QMessageBox.warning(self, "Invalid Macro", f"Macro '{macro_id}' not found.")
                     return
 
-                # Create a MacroKeybind preserving flags
-                game_profile_id = getattr(self.keybind, "game_profile_id", None)
+                # Create a MacroKeybind preserving flags and existing game scope
+                existing_macro_kb = self.keybind_manager.get_macro_keybind(macro_id)
+                game_profile_id = (
+                    existing_macro_kb.game_profile_id
+                    if existing_macro_kb is not None
+                    else getattr(self.keybind, "game_profile_id", None)
+                )
                 self.macro_keybind = MacroKeybind(
                     macro_id=macro_id,
                     keys=keys,

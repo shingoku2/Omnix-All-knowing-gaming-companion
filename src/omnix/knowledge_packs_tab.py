@@ -505,6 +505,10 @@ class KnowledgePacksTab(QWidget):
 
     def edit_pack(self):
         """Edit selected knowledge pack"""
+        if self._is_ingestion_running():
+            self._notify_ingestion_in_progress()
+            return
+
         current_row = self.table.currentRow()
         if current_row < 0:
             QMessageBox.warning(self, "No Selection", "Please select a pack to edit")
@@ -527,10 +531,6 @@ class KnowledgePacksTab(QWidget):
         dialog = KnowledgePackDialog(parent=self, pack=pack, game_profiles=game_profiles)
 
         if dialog.exec() == QDialog.DialogCode.Accepted:
-            if self._is_ingestion_running():
-                self._notify_ingestion_in_progress()
-                return
-
             updated_pack = dialog.get_pack()
 
             # If moved to a different game profile, purge stale chunks from old game index
