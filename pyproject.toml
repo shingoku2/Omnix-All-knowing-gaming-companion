@@ -12,17 +12,17 @@ license = { file = "LICENSE" }
 authors = [{ name = "Omnix Team" }]
 dependencies = [
     "beautifulsoup4>=4.15.0",
-    "cryptography>=50.0.1",
+    "cryptography>=50.0.2",
     "filelock>=4.2.1",
     "keyring>=25.7.0",
-    "lxml>=6.1.3",
-    "ollama>=0.6.2",
-    "pdfplumber>=0.11.10",
+    "lxml>=6.2.1",
+    "ollama>=0.6.3",
+    "pdfplumber>=0.11.11",
     "psutil>=7.2.2",
     "pynput>=1.8.2",
     "pypdf>=6.21.4",
-    "PyQt6>=6.11.0",
-    "python-dotenv>=1.2.3",
+    "PyQt6>=6.12.1",
+    "python-dotenv>=1.2.4",
     "requests>=2.34.2",
     # beautifulsoup4 dependency; 4.x carries CVE fixes and needs Python 3.11.5+.
     "soupsieve>=4.0.0",
@@ -33,29 +33,29 @@ dependencies = [
 dev = [
     "bandit>=1.9.4",
     "black>=26.10.1",
-    "coverage[toml]>=7.16.0",
-    "flake8>=7.3.0",
+    "coverage[toml]>=7.18.0",
+    "flake8>=7.5.0",
     "freezegun>=1.5.5",
     "ipdb>=0.13.13",
-    "ipython>=9.17.1",
-    "isort>=9.0.1",
-    "mypy>=2.3.1",
+    "ipython>=9.19.1",
+    "isort>=9.0.2",
+    "mypy>=2.4.1",
     "pip-audit>=2.10.0",
-    "pre-commit>=4.6.2",
-    "pylint>=4.0.9",
-    "pytest>=9.1.1",
-    "pytest-asyncio>=1.4.0",
+    "pre-commit>=4.7.0",
+    "pylint>=4.1.5",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
-    "pytest-mock>=3.15.1",
+    "pytest-mock>=3.17.0",
     "pytest-qt>=4.5.0",
     "pytest-timeout>=2.4.0",
     "pytest-xdist>=3.8.0",
-    "PyYAML>=6.0.3",
+    "PyYAML>=6.0.4",
     "responses>=0.26.3",
-    "types-requests>=2.33.0.20260712",
+    "types-requests>=2.33.0.20261030",
 ]
 docs = ["sphinx>=9.0.4", "sphinx-rtd-theme>=3.1.0"]
-build = ["pyinstaller>=6.22.2"]
+build = ["pyinstaller>=6.22.3"]
 
 [project.scripts]
 omnix = "omnix.__main__:main"
