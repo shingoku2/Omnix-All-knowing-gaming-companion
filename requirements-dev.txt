@@ -2,24 +2,24 @@
 # Preferred install: python -m pip install --upgrade "setuptools>=83" ".[dev,build]"
 
 # Testing Framework
-pytest>=9.1.1
+pytest>=9.2.0
 pytest-cov>=7.1.0         # Code coverage
-pytest-mock>=3.15.1       # Mocking utilities
-pytest-asyncio>=1.4.0     # Async test support
+pytest-mock>=3.17.0       # Mocking utilities
+pytest-asyncio>=1.5.0     # Async test support
 pytest-qt>=4.5.0          # PyQt6 testing utilities
 pytest-timeout>=2.4.0     # Test timeout enforcement
 pytest-xdist>=3.8.0       # Parallel test execution
-PyYAML>=6.0.3             # Workflow validation
+PyYAML>=6.0.4             # Workflow validation
 
 # Code Coverage
-coverage[toml]>=7.16.0
+coverage[toml]>=7.18.0
 
 # Code Quality
-flake8>=7.3.0             # Linting
-pylint>=4.0.9             # Advanced linting
+flake8>=7.5.0             # Linting
+pylint>=4.1.5             # Advanced linting
 black>=26.10.1             # Code formatting
-isort>=9.0.1              # Import sorting
-mypy>=2.3.1               # Type checking
+isort>=9.0.2              # Import sorting
+mypy>=2.4.1               # Type checking
 
 # Security
 bandit>=1.9.4             # Security vulnerability scanning
@@ -32,14 +32,14 @@ faker>=40.38.0            # Fake data generation
 filelock>=4.2.1          # Cross-platform file locking
 
 # Development Tools
-ipython>=9.17.1           # Enhanced REPL
+ipython>=9.19.1           # Enhanced REPL
 ipdb>=0.13.13             # Debugger
-pre-commit>=4.6.2         # Git hooks
-pyinstaller>=6.22.2       # Windows executable builds
+pre-commit>=4.7.0         # Git hooks
+pyinstaller>=6.22.3       # Windows executable builds
 
 # Documentation (optional)
 sphinx>=9.0.4
 sphinx-rtd-theme>=3.1.0
 
 types-decorator>=5.2.0.20260712
-types-requests>=2.33.0.20260712
+types-requests>=2.33.0.20261030
