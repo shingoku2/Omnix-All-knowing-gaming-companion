@@ -1,4 +1,12 @@
-name: Unsigned desktop bundles
+# Omnix desktop release pipeline (EDW-38). Release steps: docs/CI_CD_GUIDE.md.
+#
+#   workflow_dispatch  -> build, smoke test, package and upload artifacts named
+#                         Omnix-<version>-dev.<sha>-<os>-<arch>, plus SHA256SUMS.
+#                         Never creates a GitHub Release.
+#   push tag v*        -> same, named Omnix-<tag without v>-<os>-<arch>, after
+#                         checking the tag is v<__version__>[-rcN]; then creates
+#                         a GitHub Release (a pre-release for -rcN tags).
+name: Release
 
 on:
   workflow_dispatch:
@@ -9,18 +17,51 @@ permissions:
   contents: read
 
 jobs:
-  bundle:
+  version:
+    name: Version guard
+    runs-on: ubuntu-latest
+    outputs:
+      label: ${{ steps.label.outputs.label }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      # Fails if src/omnix/__init__.py and pyproject.toml disagree, and on tag
+      # pushes if the tag is not v<version> or v<version>-rcN.
+      - name: Compute version label
+        id: label
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "push" ]; then
+            label=$(python scripts/release_version.py label --tag "$REF_NAME")
+          else
+            label=$(python scripts/release_version.py label --dev "${GITHUB_SHA::7}")
+          fi
+          echo "Version label: $label"
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: version
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
-            artifact: omnix-linux
+            platform: linux
+            executable: dist/Omnix/Omnix
           - os: windows-latest
-            artifact: omnix-windows
+            platform: windows
+            executable: dist/Omnix/Omnix.exe
           - os: macos-latest
-            artifact: omnix-macos
+            platform: macos
+            executable: dist/Omnix.app/Contents/MacOS/Omnix
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     env:
       QT_QPA_PLATFORM: offscreen
       OMNIX_MASTER_PASSWORD: build-only-master-password
@@ -30,10 +71,100 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - run: python -m pip install --upgrade pip ".[build]"
-      - run: pyinstaller Omnix.spec --clean --noconfirm
+      - name: Install Linux GUI libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes libegl1
+      # Same install as ci.yml; uv.lock is not used by CI yet.
+      - name: Install
+        run: python -m pip install --upgrade pip "setuptools>=83" ".[build]"
+      - name: Build
+        run: pyinstaller Omnix.spec --clean --noconfirm
+      - name: Smoke test frozen build
+        run: python scripts/smoke_test_frozen.py ${{ matrix.executable }} --timeout 15
+      - name: Package
+        id: package
+        shell: bash
+        env:
+          LABEL: ${{ needs.version.outputs.label }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          machine=$(python -c "import platform; print(platform.machine().lower())")
+          case "$machine" in
+            x86_64|amd64) arch=x64 ;;
+            arm64|aarch64) arch=arm64 ;;
+            *) echo "::error::Unknown machine architecture: $machine"; exit 1 ;;
+          esac
+          name="Omnix-$LABEL-$PLATFORM-$arch"
+          case "$PLATFORM" in
+            linux)
+              archive="$name.tar.gz"
+              tar -C dist -czf "$archive" Omnix ;;
+            windows)
+              archive="$name.zip"
+              python -c "import shutil, sys; shutil.make_archive(sys.argv[1], 'zip', 'dist', 'Omnix')" "$name" ;;
+            macos)
+              archive="$name.zip"
+              ditto -c -k --keepParent dist/Omnix.app "$archive" ;;
+          esac
+          ls -l "$archive"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.artifact }}
-          path: dist/Omnix*
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ steps.package.outputs.archive }}
           if-no-files-found: error
+
+  release:
+    name: Checksums and release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      LABEL: ${{ needs.version.outputs.label }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: Omnix-${{ needs.version.outputs.label }}-*
+          path: release
+          merge-multiple: true
+      - name: Write SHA256SUMS.txt
+        working-directory: release
+        run: |
+          ls -l
+          count=$(ls Omnix-* | wc -l)
+          if [ "$count" -ne 3 ]; then
+            echo "::error::Expected 3 archives, found $count"
+            exit 1
+          fi
+          sha256sum Omnix-* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      # Generated on every trigger so CHANGELOG problems show up in manual runs.
+      - name: Write release notes
+        run: python scripts/release_version.py notes --output release-notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Omnix-${{ needs.version.outputs.label }}-all
+          path: |
+            release/
+            release-notes.md
+          if-no-files-found: error
+      - name: Create GitHub Release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          prerelease=""
+          case "$TAG" in *rc*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" release/* \
+            --verify-tag \
+            --title "Omnix $TAG" \
+            --notes-file release-notes.md \
+            $prerelease
