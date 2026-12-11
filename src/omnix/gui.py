@@ -809,6 +809,11 @@ class MainWindow(QMainWindow):
             self.overlay_window.setStyleSheet(self.theme_manager.get_overlay_stylesheet(opacity))
 
     def _on_provider_config_changed(self, _provider: str, _credentials: dict) -> None:
+        # Provider clients bind the Ollama host when built; rebuild them so a
+        # changed host (Settings or setup wizard) takes effect without restart.
+        reload_provider = getattr(self.ai_assistant, "reload_provider", None)
+        if callable(reload_provider):
+            reload_provider()
         model = getattr(self.config, "ollama_model", None)
         if model:
             self.model_combo.blockSignals(True)

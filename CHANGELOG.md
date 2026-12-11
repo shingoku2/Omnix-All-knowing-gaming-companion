@@ -28,8 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the dashboard, and its host/model are saved to `config.json` with a
   new `setup_completed` flag. Existing profiles (any user data already in the
   profile directory) skip it. Cancelling still opens the app and does not
-  reopen the wizard; re-run it from Quick Settings → Setup Wizard.
-  `OMNIX_SKIP_SETUP_WIZARD=1` suppresses it. The wizard no longer writes `.env`.
+  reopen the wizard; re-run it from Quick Settings → Setup Wizard, which
+  rebuilds the assistant's and router's Ollama clients so a new host applies
+  without a restart. `OMNIX_SKIP_SETUP_WIZARD=1` suppresses it. The wizard no
+  longer writes `.env`.
 
 ### Changed
 

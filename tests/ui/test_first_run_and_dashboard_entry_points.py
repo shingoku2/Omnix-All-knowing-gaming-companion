@@ -17,6 +17,7 @@ import pytest
 from PyQt6.QtWidgets import QDialog
 
 import omnix.ai_assistant as ai_mod
+import omnix.ai_router as ai_router_mod
 import omnix.game_detector as gd_mod
 import omnix.gui as gui_mod
 from omnix.config import Config
@@ -156,13 +157,20 @@ class TestFirstRunSetupWizard:
         assert result.config.setup_completed is False
 
 
+def _client_host(provider) -> str:
+    """The host the provider's underlying ollama.Client actually talks to."""
+    return str(provider.client._client.base_url)
+
+
 @pytest.fixture
 def window(qtbot, tmp_path, monkeypatch):
+    """A dashboard around a real AIAssistant and a fresh global AI router."""
     monkeypatch.setattr(MainWindow, "_refresh_model_list", lambda self: None)
+    monkeypatch.setattr(ai_router_mod, "_router", None)
+    for key in ("OLLAMA_HOST", "OLLAMA_BASE_URL", "OLLAMA_MODEL", "AI_PROVIDER"):
+        monkeypatch.delenv(key, raising=False)
     cfg = Config(require_keys=False, config_dir=str(tmp_path))
-    assistant = MagicMock()
-    assistant.current_model = "llama3"
-    assistant.provider_instance = SimpleNamespace(default_model="llama3")
+    assistant = ai_mod.AIAssistant(config=cfg)
     win = MainWindow(assistant, cfg, object(), OmnixDesignSystem(), None)
     qtbot.addWidget(win)
     yield win
@@ -185,3 +193,28 @@ class TestDashboardEntryPoints:
         assert window.model_combo.currentText() == WIZARD_RESULT["ollama_model"]
         assert window.ai_assistant.current_model == WIZARD_RESULT["ollama_model"]
         assert _saved(Path(window.config.config_dir))["setup_completed"] is True
+
+    def test_rerunning_wizard_with_new_host_rebuilds_assistant_and_router_clients(
+        self, qtbot, window, monkeypatch
+    ):
+        assistant = window.ai_assistant
+        old_provider = assistant.provider_instance
+        old_router_provider = ai_router_mod.get_router().get_provider()
+        assert _client_host(old_provider).startswith("http://localhost:11434")
+        assert _client_host(old_router_provider).startswith("http://localhost:11434")
+        monkeypatch.setattr(SetupWizard, "exec", _finish_exec([]))
+
+        window.setup_wizard_btn.click()
+
+        new_host = WIZARD_RESULT["ollama_host"]
+        provider = assistant.provider_instance
+        assert provider is not old_provider
+        assert provider.base_url == new_host
+        assert _client_host(provider).startswith(new_host)
+        assert provider.default_model == WIZARD_RESULT["ollama_model"]
+
+        router_provider = ai_router_mod.get_router().get_provider()
+        assert router_provider is not old_router_provider
+        assert assistant.router.get_provider() is router_provider
+        assert _client_host(router_provider).startswith(new_host)
+        assert router_provider.default_model == WIZARD_RESULT["ollama_model"]

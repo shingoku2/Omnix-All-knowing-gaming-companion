@@ -51,20 +51,13 @@ class AIAssistant:
         self.provider_instance: Optional[LLMProvider]
 
         # Handle dependency injection of provider instance
+        self._provider_injected = isinstance(provider, LLMProvider)
         if isinstance(provider, LLMProvider):
             self.provider_instance = provider
             self.provider = getattr(provider, "name", "custom")
         else:
             self.provider = provider or self.config.ai_provider or "ollama"
-            # Initialize default provider instance
-            try:
-                ai_cfg = self.config.get_ai_config()
-                if isinstance(provider, str) and provider:
-                    ai_cfg["AI_PROVIDER"] = provider
-                self.provider_instance = get_provider(ai_cfg)
-            except Exception as e:
-                logger.warning(f"Failed to initialize default provider: {e}")
-                self.provider_instance = None
+            self.provider_instance = self._build_provider()
 
         self.session_tokens = session_tokens or {}
         self.conversation_history: List[Dict[str, str]] = []
@@ -80,6 +73,27 @@ class AIAssistant:
         self.knowledge_integration = get_knowledge_integration()
 
         logger.info(f"AIAssistant initialized with provider: {self.provider}")
+
+    def _build_provider(self) -> Optional[LLMProvider]:
+        """Create the provider client from the current config."""
+        try:
+            ai_cfg = self.config.get_ai_config()
+            if isinstance(self.provider, str) and self.provider:
+                ai_cfg["AI_PROVIDER"] = self.provider
+            return get_provider(ai_cfg)
+        except Exception as e:
+            logger.warning(f"Failed to initialize default provider: {e}")
+            return None
+
+    def reload_provider(self) -> None:
+        """Rebuild the provider client and the shared router after a config change.
+
+        Clients bind their host at construction, so a new Ollama host only
+        takes effect once they are recreated. An injected provider is kept.
+        """
+        if not self._provider_injected:
+            self.provider_instance = self._build_provider()
+        self.router.reload_providers()
 
     def register_session_refresh_handler(
         self, handler: Callable[[str, str, Dict[str, str]], None]
