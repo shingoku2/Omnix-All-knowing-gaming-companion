@@ -63,6 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pdfplumber text extraction does not need pdfium). pdfplumber, pdfminer and
   Pillow are still bundled. UPX is now explicitly off to avoid antivirus false
   positives.
+- Rewrote the release workflow: tag pushes must match the app version
+  (`vX.Y.Z` or `vX.Y.Z-rcN`), each OS build is smoke tested headless, archives
+  are named `Omnix-<version>-<os>-<arch>` with a `SHA256SUMS.txt`, and tags
+  publish a GitHub Release (a pre-release for `-rcN`). Manual runs build and
+  upload test artifacts without releasing.
 
 ### Removed
 
