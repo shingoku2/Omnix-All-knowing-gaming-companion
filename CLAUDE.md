@@ -38,6 +38,9 @@ Data-durability conventions (see `tests/unit/test_review_fixes.py`):
   exactly `int` `settings_version`; `save()` keeps unmanaged keys such as
   `schema_version`. UI save handlers must check `save()`'s result and must not
   report success when it returns False.
+- Tests of `Config.save()` must change a persisted value before saving and
+  assert the new value is on disk; asserting a value that was already in the
+  input file lets a save that writes nothing pass.
 - Never write `AI_API_KEY` to JSON or back to `.env` once it is in the vault.
 - `CredentialStore` quarantines the vault only on `InvalidToken`, never when the
   key is merely unavailable this run.

@@ -133,6 +133,8 @@ class TestConfigEdgeCases:
         assert config.overlay_y == 42
         for retired in ("supabase_url", "supabase_anon_key", "license_key", "omnix_license_key"):
             assert not hasattr(config, retired)
+        # Change a value first so a save() that returns True without writing fails.
+        config.overlay_y = 99
         assert config.save()
         saved = json.loads(config_path.read_text(encoding="utf-8"))
-        assert saved["overlay_y"] == 42
+        assert saved["overlay_y"] == 99
