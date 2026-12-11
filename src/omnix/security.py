@@ -89,18 +89,24 @@ def redact_url(url: Optional[str]) -> str:
     ``http://user:token@host:11434/api?key=x`` becomes
     ``http://***@host:11434/api?***``. Users attach logs to bug reports, so a
     host typed with embedded credentials must not reach them verbatim.
+
+    Everything up to the last ``@`` is treated as userinfo, because a typed
+    password can contain ``/``, ``?`` or ``#`` and ``urlsplit`` would then put
+    part of it in the path or query. A URL whose path or query contains ``@``
+    is over-redacted, which is the safe direction for a log line.
     """
     if not url:
         return ""
     text = str(url)
-    has_scheme = "://" in text
+    scheme, sep, rest = text.partition("://")
+    if not sep:
+        scheme, rest = "", text
+    if "@" in rest:
+        rest = "***@" + rest.rsplit("@", 1)[1]
     try:
-        parts = urlsplit(text if has_scheme else "//" + text)
-        netloc = parts.netloc
-        if "@" in netloc:
-            netloc = "***@" + netloc.rsplit("@", 1)[1]
+        parts = urlsplit("//" + rest)
         query = "***" if parts.query else ""
-        redacted = urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+        redacted = urlunsplit(("", parts.netloc, parts.path, query, "")).removeprefix("//")
     except ValueError:
         return "<unparseable url>"
-    return redacted if has_scheme else redacted.removeprefix("//")
+    return f"{scheme}{sep}{redacted}"

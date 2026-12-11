@@ -93,6 +93,22 @@ class TestSecurityUtilities:
         for url in ("http://u:s3cr3t@h", "http://h/?token=s3cr3t", "u:s3cr3t@h:1"):
             assert "s3cr3t" not in redact_url(url)
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "http://u:s3/cr3t@gpu-box:11434",
+            "http://u:s3?cr3t@gpu-box:11434",
+            "http://u:s3#cr3t@gpu-box:11434",
+            "u:s3/cr3t@gpu-box:11434",
+        ],
+    )
+    def test_redact_url_masks_userinfo_containing_delimiters(self, url):
+        # urlsplit ends the netloc at the first / ? or #, which used to leave
+        # part of such a password in the path, query or fragment.
+        redacted = redact_url(url)
+        assert "s3" not in redacted and "cr3t" not in redacted
+        assert redacted.endswith("***@gpu-box:11434")
+
 
 @pytest.mark.unit
 class TestFileLockAndCapabilities:
