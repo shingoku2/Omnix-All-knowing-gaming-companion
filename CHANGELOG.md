@@ -22,6 +22,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- First-run setup wizard: a brand-new profile opens the Ollama setup wizard
+  before the dashboard, and its host/model are saved to `config.json` with a
+  new `setup_completed` flag. Existing profiles (any user data already in the
+  profile directory) skip it. Cancelling still opens the app and does not
+  reopen the wizard; re-run it from Quick Settings → Setup Wizard.
+  `OMNIX_SKIP_SETUP_WIZARD=1` suppresses it. The wizard no longer writes `.env`.
+- Session recap: a Session Recap button on the dashboard's game panel opens
+  the session recap/coaching dialog for the active game profile.
+
 ### Changed
 
 - Split the Rust/Tauri edition into the standalone
@@ -71,6 +82,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- Unused AI macro generator (`omnix.macro_ai_generator`); no UI reached it.
 - HRM (Hierarchical Reasoning Model) integration: `src/hrm_integration.py`, the HRM Settings tab, `HRM_ENABLED`/`HRM_MAX_INFERENCE_TIME` config, the vendored `HRM-main/` model source, and the Tauri `hrm.rs` reasoning-prefix module. No longer used by the app.
 
 ## [2.0.2] - 2026-08-28
