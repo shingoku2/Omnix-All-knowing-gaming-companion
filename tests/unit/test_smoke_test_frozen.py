@@ -3,6 +3,7 @@
 import importlib.util
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,10 @@ def test_passes_when_app_keeps_running_and_logs_marker(smoke, tmp_path, capsys):
         "log.write_text('INFO - Calling run_gui()...\\n')\n"
         "time.sleep(60)\n",
     )
+    start = time.monotonic()
     assert smoke.main([str(exe), "--timeout", "1.5"]) == 0
+    # The checker must wait out the timeout, not pass on an immediate check.
+    assert time.monotonic() - start >= 1.4
     assert "SMOKE TEST PASSED" in capsys.readouterr().out
 
 
@@ -78,7 +82,19 @@ def test_fails_for_missing_executable(smoke, tmp_path):
 def test_uses_fresh_config_dir_each_run(smoke, tmp_path, monkeypatch):
     real_home_dir = tmp_path / "home-config"
     monkeypatch.setenv("OMNIX_CONFIG_DIR", str(real_home_dir))
-    exe = _fake_app(tmp_path, "log.write_text('Calling run_gui()')\ntime.sleep(60)\n")
+    seen = tmp_path / "seen_config_dirs.txt"
+    exe = _fake_app(
+        tmp_path,
+        f"seen = open({str(seen)!r}, 'a', encoding='utf-8')\n"
+        "seen.write(os.environ['OMNIX_CONFIG_DIR'] + '\\n')\n"
+        "seen.close()\n"
+        "log.write_text('Calling run_gui()')\n"
+        "time.sleep(60)\n",
+    )
     assert smoke.main([str(exe), "--timeout", "1"]) == 0
+    assert smoke.main([str(exe), "--timeout", "1"]) == 0
+    config_dirs = seen.read_text(encoding="utf-8").splitlines()
+    assert len(config_dirs) == 2 and config_dirs[0] != config_dirs[1]
+    assert str(real_home_dir) not in config_dirs
     assert not real_home_dir.exists()
     assert os.environ["OMNIX_CONFIG_DIR"] == str(real_home_dir)

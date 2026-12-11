@@ -7,6 +7,7 @@ PyInstaller builds can also start with ``sys.stdout``/``sys.stderr`` = None.
 
 import io
 import logging
+import os
 import sys
 
 import pytest
@@ -29,7 +30,8 @@ def test_cp1252_stdout_can_print_non_ascii(monkeypatch):
     sys.stdout.flush()
 
     assert sys.stdout is stream
-    assert raw.getvalue().decode("utf-8") == "✓ ⚠️ 🎮\n"
+    # TextIOWrapper(newline=None) writes "\n" as os.linesep, so "\r\n" on Windows.
+    assert raw.getvalue().decode("utf-8") == "✓ ⚠️ 🎮" + os.linesep
 
 
 @pytest.mark.unit

@@ -61,6 +61,10 @@ def smoke_test(executable: Path, timeout: float, work_dir: Path) -> list[str]:
     failures = []
     with output_path.open("wb") as output:
         # cwd is the scratch dir so a stray .env in the checkout is not loaded.
+        # The argv is a list (no shell) holding only the executable path the
+        # release workflow passes on the command line, so there is nothing to
+        # inject into.
+        # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
         proc = subprocess.Popen(
             [str(executable)], cwd=work_dir, env=env, stdout=output, stderr=subprocess.STDOUT
         )

@@ -13,6 +13,11 @@ CI uses GitHub-hosted Python 3.11 runners on Ubuntu, Windows, and macOS. Read
 [docs/CI_CD_GUIDE.md](docs/CI_CD_GUIDE.md) before changing runner packages,
 headless Qt setup, path-sensitive tests, or dependency auditing.
 
+Tests that compare bytes written through a `TextIOWrapper` must expect
+`os.linesep`, not `"\n"`: with `newline=None` the wrapper writes `"\r\n"` on
+Windows. Stacked PRs that do not target `main` skip the CI test matrix, so a
+Windows-only failure there first shows up after merge.
+
 Claude Code cloud sessions run `.claude/hooks/session-start.sh` (registered in
 `.claude/settings.json`). It installs the Qt system libraries, builds `.venv`
 with `.[dev,build]`, and exports the CI test variables (`QT_QPA_PLATFORM`,
