@@ -1,4 +1,4 @@
-"""Encrypted credential storage utilities for the Gaming AI Assistant."""
+"""Encrypted credential storage utilities for Omnix."""
 
 from __future__ import annotations
 

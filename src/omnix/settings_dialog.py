@@ -1,6 +1,6 @@
 """
 Settings Dialog Module
-Comprehensive tabbed settings dialog for the Gaming AI Assistant
+Comprehensive tabbed settings dialog for Omnix
 """
 
 import logging

@@ -130,7 +130,7 @@ class SetupWizard(QDialog):
 
     def init_ui(self):
         """Initialize the wizard UI"""
-        self.setWindowTitle("Gaming AI Assistant - Setup")
+        self.setWindowTitle("Omnix - Setup")
         self.setMinimumSize(650, 500)
         self.setModal(True)
 
@@ -202,7 +202,7 @@ class SetupWizard(QDialog):
         layout = QVBoxLayout()
 
         # Title
-        title = QLabel("🎮 Welcome to Gaming AI Assistant!")
+        title = QLabel("🎮 Welcome to Omnix!")
         title_font = QFont()
         title_font.setPointSize(18)
         title_font.setBold(True)

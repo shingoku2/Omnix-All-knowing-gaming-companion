@@ -305,7 +305,7 @@ class URLIngestor:
             # Fetch URL, validating both the initial target and every
             # redirect hop so requests can't be bounced through a public
             # host into an internal one (SSRF).
-            headers = {"User-Agent": "Mozilla/5.0 (Gaming AI Assistant Knowledge Pack Ingestion)"}
+            headers = {"User-Agent": "Mozilla/5.0 (Omnix Knowledge Pack Ingestion)"}
             effective_timeout = timeout or URLIngestor.DEFAULT_TIMEOUT
 
             current_url = url
