@@ -40,9 +40,10 @@ _NOTES_BULLETS = (
     "Gatekeeper blocks the app on first launch: right-click `Omnix.app` → *Open*, or allow "
     "it under *System Settings* → *Privacy & Security*.",
     "**Verify your download** against `SHA256SUMS.txt` from this release: "
-    "`sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux), "
-    "`shasum -a 256 -c SHA256SUMS.txt --ignore-missing` (macOS), or compare "
-    "`Get-FileHash <archive> -Algorithm SHA256` (Windows PowerShell).",
+    "`sha256sum -c SHA256SUMS.txt --ignore-missing` (Linux). On macOS run "
+    "`shasum -a 256 <archive>` and on Windows PowerShell "
+    "`Get-FileHash <archive> -Algorithm SHA256`, then compare the hash with the "
+    "archive's line in `SHA256SUMS.txt`.",
     "**No auto-update.** Omnix does not update itself; download new releases from this page.",
     "**The macOS build is EXPERIMENTAL:** built by CI, never tested on a real Mac.",
 )

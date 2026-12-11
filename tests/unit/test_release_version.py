@@ -170,6 +170,9 @@ def test_release_notes_include_fixed_footer(rv, tmp_path):
     assert notes.startswith("### Added\n\n- New thing.")
     for phrase in ("SmartScreen", "Gatekeeper", "SHA256SUMS.txt", "No auto-update", "EXPERIMENTAL"):
         assert phrase in notes
+    # macOS shasum may not support --ignore-missing; hash the archive instead.
+    assert "`shasum -a 256 <archive>`" in notes
+    assert "shasum -a 256 -c" not in notes
 
 
 def test_main_exit_codes(rv, tmp_path, capsys):
