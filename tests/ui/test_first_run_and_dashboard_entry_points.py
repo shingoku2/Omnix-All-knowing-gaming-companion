@@ -178,6 +178,44 @@ def window(qtbot, tmp_path, monkeypatch):
 
 
 @pytest.mark.ui
+class TestStartupConsoleText:
+    """EDW-44: startup output must not advertise features the app lacks."""
+
+    def test_startup_tips_do_not_mention_tray_or_unwired_hotkey(self, startup, monkeypatch, capsys):
+        monkeypatch.setenv("OMNIX_SKIP_SETUP_WIZARD", "1")
+
+        startup.run()
+
+        out = capsys.readouterr().out
+        assert "Tips:" in out
+        assert "system tray" not in out.lower()
+        # No global hotkey listener is started, so don't promise one.
+        assert "ctrl+shift+g" not in out.lower()
+        assert "TOGGLE OVERLAY" in out
+
+    def test_config_error_points_to_wizard_and_settings_not_env_file(
+        self, startup, monkeypatch, capsys
+    ):
+        monkeypatch.setenv("OMNIX_SKIP_SETUP_WIZARD", "1")
+
+        def bad_detector():
+            raise ValueError("bad setting")
+
+        monkeypatch.setattr(gd_mod, "GameDetector", bad_detector)
+
+        with pytest.raises(SystemExit):
+            startup.run()
+
+        out = capsys.readouterr().out
+        assert "Configuration Error: bad setting" in out
+        assert "same folder as the .exe" not in out
+        assert "Edit .env" not in out
+        assert "setup wizard" in out
+        assert "System Settings" in out
+        assert "ollama.com/download" in out
+
+
+@pytest.mark.ui
 class TestDashboardEntryPoints:
     def test_setup_wizard_button_reruns_wizard_and_updates_model(self, qtbot, window, monkeypatch):
         shown = []

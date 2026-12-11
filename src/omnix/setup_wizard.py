@@ -446,9 +446,9 @@ class SetupWizard(QDialog):
 
         tips = QLabel(
             "<h3>Tips:</h3>"
-            "<p>• Press <b>Ctrl+Shift+G</b> to toggle the overlay</p>"
+            "<p>• Use <b>Toggle Overlay</b> on the dashboard to show the overlay</p>"
             "<p>• Start a game to get game-specific assistance</p>"
-            "<p>• Use Settings (⚙️) to change model or host</p>"
+            "<p>• Use System Settings to change model or host</p>"
             "<br>"
             "<p>Click 'Finish' to start using the assistant!</p>"
         )

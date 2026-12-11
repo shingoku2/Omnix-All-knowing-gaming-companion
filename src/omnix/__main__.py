@@ -50,6 +50,23 @@ def global_exception_handler(exc_type, exc_value, exc_traceback):
 
 sys.excepthook = global_exception_handler
 
+# Printed before the GUI starts. Keep every line true of the shipped app: there
+# is no system tray, and no global hotkey listener is started at runtime.
+STARTUP_TIPS = (
+    "Use the TOGGLE OVERLAY button to show or hide the in-game overlay",
+    "The app checks for a running game every few seconds",
+    "Ask questions about the game in the chat",
+    "Change the Ollama host or model in System Settings",
+)
+
+CONFIG_ERROR_HELP = (
+    "Omnix needs Ollama installed and running (https://ollama.com/download)\n"
+    "with at least one model pulled, for example: ollama pull llama3\n"
+    "Set the Ollama host and model in the first-run setup wizard or in\n"
+    "System Settings. Settings are saved to config.json in the Omnix data\n"
+    "folder; no .env file is needed."
+)
+
 
 def _pause_for_exit() -> None:
     """Wait for Enter only when running attached to an interactive terminal."""
@@ -116,10 +133,9 @@ def main():
 
         print("[OK] Configuration loaded")
         print(f"  AI Provider: {config.ai_provider}")
-        print(f"  Hotkey: {config.overlay_hotkey}")
         print(f"  Ollama host: {config.ollama_host}")
         if not config.is_configured():
-            print("  ⚠️  Ollama not configured - Settings dialog will open")
+            print("  ⚠️  Ollama host not set - configure it in System Settings")
         print()
 
         credential_store = config.credential_store
@@ -160,7 +176,7 @@ def main():
             print()
         else:
             logger.info("Step 3: Skipping AI assistant initialization (no credentials)")
-            print("[INFO] AI assistant will be initialized after you configure credentials")
+            print("[INFO] AI assistant will be initialized after you configure Ollama")
             print()
 
         logger.info("Step 4: Scanning for running games...")
@@ -190,10 +206,8 @@ def main():
         print("=" * 60)
         print()
         print("Tips:")
-        print("  • Press Ctrl+Shift+G to toggle the assistant window")
-        print("  • The app will automatically detect when you launch a game")
-        print("  • Ask questions about the game in real-time")
-        print("  • Minimize to system tray to keep it running in background")
+        for tip in STARTUP_TIPS:
+            print(f"  • {tip}")
         print()
 
         logger.info("Calling run_gui()...")
@@ -206,14 +220,10 @@ def main():
         for handler in logging.getLogger().handlers:
             handler.flush()
         print(f"\n❌ Configuration Error: {e}")
-        print("\nSetup instructions:")
-        print("1. Make sure .env file exists in the same folder as the .exe")
         print()
-        print("2. Edit .env and configure Ollama:")
-        print("   OLLAMA_HOST=http://localhost:11434")
-        print("   OLLAMA_MODEL=llama3")
+        print(CONFIG_ERROR_HELP)
         print()
-        print(f"3. Check the log file for details: {log_file_path}")
+        print(f"Check the log file for details: {log_file_path}")
         print()
         _pause_for_exit()
         sys.exit(1)
