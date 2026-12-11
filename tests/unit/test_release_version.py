@@ -170,6 +170,10 @@ def test_release_notes_include_fixed_footer(rv, tmp_path):
     assert notes.startswith("### Added\n\n- New thing.")
     for phrase in ("SmartScreen", "Gatekeeper", "SHA256SUMS.txt", "No auto-update", "EXPERIMENTAL"):
         assert phrase in notes
+    # One line tells Windows users the installer from the portable zip.
+    windows = [line for line in notes.splitlines() if "-windows-x64-setup.exe" in line]
+    assert len(windows) == 1
+    assert "-windows-x64.zip" in windows[0] and "portable" in windows[0]
     # macOS shasum may not support --ignore-missing; hash the archive instead.
     assert "`shasum -a 256 <archive>`" in notes
     assert "shasum -a 256 -c" not in notes
@@ -184,9 +188,18 @@ def test_main_exit_codes(rv, tmp_path, capsys):
     assert rv.main(["label", "--dev", "deadbee"], root=tmp_path) == 0
     assert capsys.readouterr().out.strip() == "3.1.0-dev.deadbee"
 
+    assert rv.main(["version"], root=tmp_path) == 0
+    assert capsys.readouterr().out.strip() == "3.1.0"
+
     assert rv.main(["label", "--tag", "v3.0.0"], root=tmp_path) == 1
     assert "does not match" in capsys.readouterr().err
 
     out = tmp_path / "notes.md"
     assert rv.main(["notes", "--output", str(out)], root=tmp_path) == 0
     assert "New thing." in out.read_text(encoding="utf-8")
+
+
+def test_version_command_rejects_mismatch(rv, tmp_path, capsys):
+    _make_repo(tmp_path, init_version="3.1.0", pyproject_version="3.0.0")
+    assert rv.main(["version"], root=tmp_path) == 1
+    assert "mismatch" in capsys.readouterr().err

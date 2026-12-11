@@ -2,6 +2,8 @@
 #
 #   workflow_dispatch  -> build, smoke test, package and upload artifacts named
 #                         Omnix-<version>-dev.<sha>-<os>-<arch>, plus SHA256SUMS.
+#                         Windows also builds and install-tests an Inno Setup
+#                         installer (installer/omnix.iss, EDW-40).
 #                         Never creates a GitHub Release.
 #   push tag v*        -> same, named Omnix-<tag without v>-<os>-<arch>, after
 #                         checking the tag is v<__version__>[-rcN]; then creates
@@ -114,10 +116,104 @@ jobs:
           ls -l "$archive"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      - name: Build Windows installer
+        id: installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          LABEL: ${{ needs.version.outputs.label }}
+          NAME: ${{ steps.package.outputs.name }}
+        run: |
+          # installer/omnix.iss only allows x64 and names its output -x64-setup.
+          if (-not $env:NAME.EndsWith('-windows-x64')) {
+            throw "The installer is x64 only, but this build is $env:NAME"
+          }
+          $version = python scripts/release_version.py version
+          if ($LASTEXITCODE -ne 0) { throw "release_version.py version failed" }
+          $version = "$version".Trim()
+          Write-Host "AppVersion: $version, label: $env:LABEL"
+
+          function Find-Iscc {
+            $cmd = Get-Command iscc -ErrorAction SilentlyContinue
+            if ($cmd) { return $cmd.Source }
+            $candidates = @(
+              "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+              "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+              "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
+            )
+            return $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          }
+          $iscc = Find-Iscc
+          if (-not $iscc) {
+            Write-Host "Inno Setup not found; installing it with Chocolatey"
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install innosetup failed with exit code $LASTEXITCODE" }
+            $iscc = Find-Iscc
+          }
+          if (-not $iscc) { throw "ISCC.exe not found after installing Inno Setup" }
+          Write-Host "Using $iscc"
+
+          $sourceDir = Join-Path $env:GITHUB_WORKSPACE 'dist\Omnix'
+          & $iscc "/DAppVersion=$version" "/DVersionLabel=$env:LABEL" "/DSourceDir=$sourceDir" "/O$env:GITHUB_WORKSPACE" 'installer\omnix.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
+
+          $setup = "$env:NAME-setup.exe"
+          if (-not (Test-Path -LiteralPath $setup -PathType Leaf)) { throw "ISCC did not produce $setup" }
+          Get-Item -LiteralPath $setup | Format-Table Name, Length -AutoSize
+          Add-Content -LiteralPath $env:GITHUB_OUTPUT -Value "setup=$setup"
+      # Install silently per user into a temp folder, smoke test the installed
+      # Omnix.exe, uninstall, and check that the files and the HKCU uninstall
+      # entry are gone. Prints the setup/uninstall logs on failure.
+      - name: Verify Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          SETUP: ${{ steps.installer.outputs.setup }}
+        run: |
+          $installDir = Join-Path $env:RUNNER_TEMP 'OmnixInstall'
+          $installLog = Join-Path $env:RUNNER_TEMP 'omnix-install.log'
+          $uninstallLog = Join-Path $env:RUNNER_TEMP 'omnix-uninstall.log'
+          $exe = Join-Path $installDir 'Omnix.exe'
+          $appId = (Select-String -LiteralPath 'installer\omnix.iss' -Pattern '^AppId=\{\{([0-9A-Fa-f-]+)\}').Matches[0].Groups[1].Value
+          $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$appId}_is1"
+          try {
+            $setupArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$installDir`"", "/LOG=`"$installLog`"")
+            $proc = Start-Process -FilePath (Resolve-Path -LiteralPath $env:SETUP).Path -ArgumentList $setupArgs -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Setup exited with code $($proc.ExitCode)" }
+            if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Setup did not install $exe" }
+            if (-not (Test-Path -LiteralPath $uninstallKey)) { throw "No per-user uninstall entry at $uninstallKey" }
+            Write-Host "Installed to $installDir"
+
+            python scripts/smoke_test_frozen.py $exe --timeout 15
+            if ($LASTEXITCODE -ne 0) { throw "Smoke test of the installed Omnix.exe failed" }
+
+            $uninstaller = Join-Path $installDir 'unins000.exe'
+            $uninstallArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$uninstallLog`"")
+            $proc = Start-Process -FilePath $uninstaller -ArgumentList $uninstallArgs -Wait -PassThru
+            if ($proc.ExitCode -ne 0) { throw "Uninstaller exited with code $($proc.ExitCode)" }
+            # The uninstaller re-launches itself from %TEMP%, so wait for it.
+            $deadline = (Get-Date).AddSeconds(120)
+            while (((Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $uninstallKey)) -and (Get-Date) -lt $deadline) {
+              Start-Sleep -Seconds 2
+            }
+            if (Test-Path -LiteralPath $exe) { throw "Omnix.exe is still present after uninstall" }
+            if (Test-Path -LiteralPath $uninstallKey) { throw "Uninstall entry $uninstallKey is still present" }
+            Write-Host "Installer verified: install, smoke test and uninstall succeeded"
+          } catch {
+            foreach ($log in @($installLog, $uninstallLog)) {
+              if (Test-Path -LiteralPath $log) {
+                Write-Host "----- $log -----"
+                Get-Content -LiteralPath $log
+              }
+            }
+            throw
+          }
+      # The archive, plus the setup .exe on Windows: both start with the
+      # package name and are the only such files in the workspace root.
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.package.outputs.name }}
-          path: ${{ steps.package.outputs.archive }}
+          path: ${{ steps.package.outputs.name }}*
           if-no-files-found: error
 
   release:
@@ -136,7 +232,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
-      # Only the per-platform archives: a broader Omnix-<label>-* would also
+      # Only the per-platform artifacts: a broader Omnix-<label>-* would also
       # match the Omnix-<label>-all artifact uploaded by an earlier attempt
       # of this job and nest it under release/ on a re-run.
       - uses: actions/download-artifact@v7
@@ -148,10 +244,21 @@ jobs:
         working-directory: release
         run: |
           ls -la
-          count=$(find . -mindepth 1 -maxdepth 1 -name 'Omnix-*' -type f | wc -l)
+          # Exactly one of each release asset and nothing else.
+          for pattern in \
+            "Omnix-$LABEL-linux-x64.tar.gz" \
+            "Omnix-$LABEL-windows-x64.zip" \
+            "Omnix-$LABEL-windows-x64-setup.exe" \
+            "Omnix-$LABEL-macos-*.zip"; do
+            n=$(find . -mindepth 1 -maxdepth 1 -type f -name "$pattern" | wc -l)
+            if [ "$n" -ne 1 ]; then
+              echo "::error::Expected exactly one $pattern, found $n"
+              exit 1
+            fi
+          done
           total=$(find . -mindepth 1 -maxdepth 1 | wc -l)
-          if [ "$count" -ne 3 ] || [ "$total" -ne 3 ]; then
-            echo "::error::Expected exactly 3 archive files and nothing else, found $count archives in $total entries"
+          if [ "$total" -ne 4 ]; then
+            echo "::error::Expected exactly 4 release files and nothing else, found $total entries"
             exit 1
           fi
           sha256sum Omnix-* > SHA256SUMS.txt
@@ -189,8 +296,8 @@ jobs:
           # Publish only regular files directly under release/.
           mapfile -t assets < <(find release -mindepth 1 -maxdepth 1 -type f | sort)
           printf 'Asset: %s\n' "${assets[@]}"
-          if [ "${#assets[@]}" -ne 4 ]; then
-            echo "::error::Expected 3 archives plus SHA256SUMS.txt, found ${#assets[@]} files"
+          if [ "${#assets[@]}" -ne 5 ]; then
+            echo "::error::Expected 4 release files plus SHA256SUMS.txt, found ${#assets[@]} files"
             exit 1
           fi
           # On a re-run the release may already exist: replace its assets.
