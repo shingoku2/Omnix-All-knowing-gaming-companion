@@ -4,6 +4,7 @@ Guides users through Ollama setup
 """
 
 import logging
+import os
 import webbrowser
 from typing import List, Optional
 
@@ -578,40 +579,18 @@ class SetupWizard(QDialog):
             self.update_navigation()
 
     def finish_setup(self):
-        """Complete the setup wizard"""
-        try:
-            # Save configuration
-            from omnix.config import Config
+        """Complete the setup wizard.
 
-            Config.save_to_env(
-                ollama_host=self.ollama_host,
-                ollama_model=self.ollama_model,
-                overlay_hotkey="ctrl+shift+g",
-                check_interval=5,
-            )
+        Persisting the values is the caller's job (see ``run_setup_wizard``,
+        which saves them through ``Config.save()``).
+        """
+        logger.info(f"Setup complete: host={self.ollama_host}, model={self.ollama_model}")
 
-            logger.info(f"Setup complete: host={self.ollama_host}, model={self.ollama_model}")
-
-            # Emit completion signal
-            self.setup_complete.emit(
-                "ollama",
-                {"ollama_host": self.ollama_host, "ollama_model": self.ollama_model},
-            )
-
-            QMessageBox.information(
-                self,
-                "Setup Complete",
-                f"Ollama is configured!\n\n"
-                f"Host: {self.ollama_host}\n"
-                f"Model: {self.ollama_model}\n\n"
-                f"Press Ctrl+Shift+G to toggle the overlay.",
-            )
-
-            self.accept()
-
-        except Exception as e:
-            logger.error(f"Setup failed: {e}", exc_info=True)
-            QMessageBox.critical(self, "Setup Failed", f"Failed to save configuration:\n{str(e)}")
+        self.setup_complete.emit(
+            "ollama",
+            {"ollama_host": self.ollama_host, "ollama_model": self.ollama_model},
+        )
+        self.accept()
 
     def _cleanup_threads(self):
         """Gracefully interrupt and wait for background threads."""
@@ -651,3 +630,50 @@ class SetupWizard(QDialog):
                 background-color: #2a2a2a;
             }
         """)
+
+
+SKIP_SETUP_WIZARD_ENV = "OMNIX_SKIP_SETUP_WIZARD"
+
+
+def should_show_setup_wizard(config) -> bool:
+    """True on first run: setup was never completed and the wizard isn't disabled."""
+    if os.getenv(SKIP_SETUP_WIZARD_ENV, "").strip().lower() in ("1", "true", "yes"):
+        return False
+    return not getattr(config, "setup_completed", True)
+
+
+def run_setup_wizard(config, parent=None) -> bool:
+    """Show the wizard modally and apply its result to ``config``.
+
+    Finishing copies the chosen Ollama host/model onto ``config``. Finishing or
+    cancelling both mark setup as completed so the wizard doesn't reopen on
+    every launch; it can be re-run from the dashboard's Quick Settings.
+
+    Returns True if the user finished the wizard.
+    """
+    wizard = SetupWizard(parent)
+    wizard.host_input.setText(getattr(config, "ollama_host", "") or wizard.ollama_host)
+    wizard.model_combo.setCurrentText(getattr(config, "ollama_model", "") or wizard.ollama_model)
+
+    chosen: dict = {}
+    wizard.setup_complete.connect(lambda _provider, values: chosen.update(values))
+    finished = wizard.exec() == QDialog.DialogCode.Accepted and bool(chosen)
+
+    if finished:
+        host = str(chosen.get("ollama_host") or "").strip()
+        model = str(chosen.get("ollama_model") or "").strip()
+        if host:
+            config.ollama_host = host
+        if model:
+            config.ollama_model = model
+    config.setup_completed = True
+
+    if not config.save():
+        logger.error("Could not save setup wizard result")
+        QMessageBox.warning(
+            parent,
+            "Setup Not Saved",
+            "Omnix could not save your settings. Check the log file and try "
+            "again from Quick Settings → Setup Wizard.",
+        )
+    return finished

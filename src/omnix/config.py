@@ -110,7 +110,24 @@ _PERSISTED_FIELDS = {
     "macro_safety_understood": (bool,),
     "max_macro_repeat": (int,),
     "macro_execution_timeout": (int,),
+    "setup_completed": (bool,),
 }
+
+
+def _has_existing_profile(config_dir: Path) -> bool:
+    """True if ``config_dir`` already holds user data from an earlier run.
+
+    Uses the migration manager's list of user entries (config.json,
+    keybinds.json, macros.json, credentials.enc, ...). The migration state
+    file is deliberately not part of it: migrations stamp even a brand-new
+    profile before Config loads, so it can't tell first run from later runs.
+    """
+    from omnix.migrations import MigrationManager
+
+    try:
+        return any((config_dir / name).exists() for name in MigrationManager._USER_ENTRIES)
+    except OSError:
+        return False
 
 
 def _env_int(name: str, default: int, *, positive: bool = False) -> int:
@@ -184,6 +201,12 @@ class Config:
         self.keybinds_file = resolved_config_dir / "keybinds.json"
         self.macros_file = resolved_config_dir / "macros.json"
         self.theme_file = resolved_config_dir / "theme.json"
+        # Checked before this constructor writes anything. Profiles from
+        # versions without the flag count as set up so upgrades skip the
+        # first-run wizard; a stamped config.json overrides this below.
+        self.setup_completed = (
+            _has_existing_profile(resolved_config_dir) or Path(self.config_path).exists()
+        )
         self._ensure_secure_directories()
 
         # Load environment variables

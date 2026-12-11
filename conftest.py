@@ -20,6 +20,10 @@ import pytest
 _TEST_CONFIG_ROOT = tempfile.TemporaryDirectory(prefix="omnix-tests-")
 os.environ["OMNIX_CONFIG_DIR"] = str(Path(_TEST_CONFIG_ROOT.name) / ".gaming_ai_assistant")
 
+# Never block startup tests on the modal first-run wizard; tests that cover it
+# unset this explicitly.
+os.environ.setdefault("OMNIX_SKIP_SETUP_WIZARD", "1")
+
 # pynput otherwise attempts to connect to a real X server during module import.
 os.environ.setdefault("PYNPUT_BACKEND", "dummy")
 
