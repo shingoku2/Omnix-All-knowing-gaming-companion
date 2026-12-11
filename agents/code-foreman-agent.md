@@ -3,8 +3,7 @@
 ## Omnix repository context
 
 The merge target is the Python 3.11.5+ PyQt6 desktop package in `src/omnix`.
-Review against the current migration, FTS5, platform capability, licensing,
-packaging, and cross-platform CI contracts in `docs/ARCHITECTURE.md` and
+Review against the current migration, FTS5, platform capability, packaging, and cross-platform CI contracts in `docs/ARCHITECTURE.md` and
 `README.md`. Tauri artifacts are maintained in
 https://github.com/shingoku2/Omnix-Tauri and are not release targets here.
 For CI reviews, require the GitHub-hosted three-OS matrix, Linux `libegl1`, an

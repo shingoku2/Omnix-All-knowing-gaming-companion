@@ -6,8 +6,8 @@ The active application in this repository is the Python 3.11.5+ package under
 `src/omnix` and its native PyQt6 UI. Tauri code is maintained separately at
 https://github.com/shingoku2/Omnix-Tauri. Treat
 `docs/ARCHITECTURE.md` and `docs/UPGRADING.md` as the current contracts. Audit
-user-data migrations, SQLite FTS5 persistence, encrypted credentials, platform
-capability checks, and the Supabase Edge Function as first-class boundaries.
+user-data migrations, SQLite FTS5 persistence, encrypted credentials, and
+platform capability checks as first-class boundaries.
 For CI findings, distinguish runner prerequisites from product regressions:
 hosted Linux requires `libegl1` for PyQt6, dependency audits inspect the active
 environment, and containment checks must canonicalize both paths.
