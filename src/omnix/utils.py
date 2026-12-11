@@ -15,8 +15,43 @@ from typing import Any, Callable, Optional
 from omnix.security import ensure_private_dir, ensure_private_file
 
 
+def configure_console_streams() -> None:
+    """Make ``sys.stdout``/``sys.stderr`` safe for the non-ASCII text Omnix prints.
+
+    A frozen Windows build gets a cp1252 console (``print("✓")`` raises
+    ``UnicodeEncodeError``), and a windowed build may get ``None`` streams. A
+    missing stream is replaced with a UTF-8 sink that discards writes; an existing
+    one is switched to ``errors="replace"`` and, where possible, UTF-8. Never raises.
+    """
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        if stream is None:
+            try:
+                setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+            except OSError:
+                pass
+            continue
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(errors="replace")
+        except Exception:  # noqa: BLE001 - must never break startup
+            pass
+        encoding = (getattr(stream, "encoding", None) or "").replace("_", "-").lower()
+        if encoding not in ("utf-8", "utf8"):
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except Exception:  # noqa: BLE001 - errors="replace" above still applies
+                pass
+
+
 def setup_logging(log_level: str = "INFO") -> Path:
     """Configure application logging with timestamped file and console output.
+
+    Calls :func:`configure_console_streams` first: this is the first thing the
+    entry point (``omnix.__main__``) runs, before anything is printed, and the
+    console ``StreamHandler`` below then binds to the reconfigured ``sys.stdout``.
 
     Args:
         log_level: Logging level name (e.g., "DEBUG", "INFO").
@@ -24,6 +59,8 @@ def setup_logging(log_level: str = "INFO") -> Path:
     Returns:
         Path to the log file.
     """
+    configure_console_streams()
+
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     log_filename = f"gaming_ai_assistant_{timestamp}.log"
 
