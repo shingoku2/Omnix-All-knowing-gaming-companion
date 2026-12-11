@@ -142,15 +142,16 @@ gh run rerun RUN_ID --failed
 
 `.github/workflows/release.yml` builds unsigned PyInstaller bundles from
 `Omnix.spec` on `ubuntu-latest`, `windows-latest` and `macos-latest` (Python
-3.11, `pip install ".[build]"` like CI; `uv.lock` is not used by CI yet). Code
-signing and automatic updates remain outside the Omnix 3.0 workflow. Review
-`WINDOWS_BUILD_INSTRUCTIONS.md` before changing packaging.
+3.11, `pip install ".[build]"` like CI; `uv.lock` is not used by CI yet), plus
+an Inno Setup installer on Windows. Builds are unsigned and there is no
+auto-update; see [Distribution decisions](#distribution-decisions-edw-46).
+Review `WINDOWS_BUILD_INSTRUCTIONS.md` before changing packaging.
 
 | Job | Manual run (`workflow_dispatch`) | Tag push (`v*`) |
 | --- | --- | --- |
 | Version guard (`scripts/release_version.py label`) | `__init__.py` and `pyproject.toml` versions must match; label `<version>-dev.<short sha>` | Same check, plus the tag must be `v<version>` or `v<version>-rcN`; label is the tag without `v` |
-| Build (per OS) | PyInstaller build, smoke test, package, upload one artifact per OS | Same |
-| Checksums and release | Download archives, write `SHA256SUMS.txt`, write release notes, upload combined `Omnix-<label>-all` artifact | Same, then check the tag still points at the built commit and `gh release create` (pre-release when the tag contains `rc`), or `gh release upload --clobber` if the release already exists |
+| Build (per OS) | PyInstaller build, smoke test, package, upload one artifact per OS; on Windows also build the installer and install-test it | Same |
+| Checksums and release | Download the four release files, write `SHA256SUMS.txt`, write release notes, upload combined `Omnix-<label>-all` artifact | Same, then check the tag still points at the built commit and `gh release create` (pre-release when the tag contains `rc`), or `gh release upload --clobber` if the release already exists |
 
 Archives are named `Omnix-<label>-<os>-<arch>`: `linux-x64.tar.gz` and
 `windows-x64.zip` contain the `Omnix/` folder, and `macos-<arch>.zip` (made with
@@ -158,6 +159,24 @@ Archives are named `Omnix-<label>-<os>-<arch>`: `linux-x64.tar.gz` and
 `<arch>` comes from `scripts/release_version.py arch`, which maps
 `platform.machine()` case-insensitively (`AMD64`/`x86_64` → `x64`,
 `ARM64`/`aarch64` → `arm64`) and fails on anything else.
+
+**Windows installer.** The Windows job also compiles `installer/omnix.iss`
+(Inno Setup 6.3+; installed with `choco install innosetup` when the runner
+lacks it) into `Omnix-<label>-windows-x64-setup.exe`, passing
+`/DAppVersion=<__version__>` (from `scripts/release_version.py version`),
+`/DVersionLabel=<label>` and `/DSourceDir=<workspace>\dist\Omnix`. It installs
+per user by default (`PrivilegesRequired=lowest`, into
+`%LOCALAPPDATA%\Programs\Omnix`, uninstall entry under HKCU) and never deletes
+`~/.gaming_ai_assistant` on uninstall. CI then installs it silently with
+`/CURRENTUSER` into a temp folder, runs the smoke test against the installed
+`Omnix.exe`, uninstalls silently and checks that `Omnix.exe` and the uninstall
+registry entry are gone, printing the setup/uninstall logs on failure. The
+`AppId` GUID in `omnix.iss` is fixed (upgrades find the existing install by
+it) and `tests/unit/test_installer_script.py` guards it; never change it.
+
+The release job requires exactly these four files (and nothing else) before
+writing `SHA256SUMS.txt` over all of them: `linux-x64.tar.gz`,
+`windows-x64.zip`, `windows-x64-setup.exe` and `macos-<arch>.zip`.
 
 **Smoke test.** `scripts/smoke_test_frozen.py <executable> --timeout 15`
 launches the frozen app with `QT_QPA_PLATFORM=offscreen`, a fresh temporary
@@ -175,9 +194,9 @@ python scripts/smoke_test_frozen.py dist/Omnix/Omnix   # Omnix.exe on Windows,
 
 **Release notes** come from `scripts/release_version.py notes`: the
 `## <version>` / `## [<version>]` section of `CHANGELOG.md` (falling back to
-`## [Unreleased]`), followed by a fixed block about unsigned builds
-(SmartScreen/Gatekeeper), checking `SHA256SUMS.txt`, the lack of auto-update,
-and the experimental, untested macOS build. The notes are generated on manual
+`## [Unreleased]`), followed by a fixed block: installer vs portable zip on Windows, unsigned
+builds (SmartScreen/Gatekeeper), checking `SHA256SUMS.txt`, the lack of
+auto-update, and the experimental, untested macOS build. The notes are generated on manual
 runs too and included in the combined artifact, so check them there before
 tagging.
 
@@ -193,9 +212,9 @@ tagging.
    archives. No GitHub Release is created.
 4. Push a release candidate tag:
    `git tag vX.Y.Z-rc1 && git push origin vX.Y.Z-rc1`. The workflow
-   publishes a **pre-release** with the three archives and `SHA256SUMS.txt`.
+   publishes a **pre-release** with the four release files and `SHA256SUMS.txt`.
 5. Check the pre-release page: assets, checksums, notes, and a manual install
-   on Windows. Fix issues and repeat with `-rc2`, `-rc3`, ...
+   (installer and portable zip) on Windows. Fix issues and repeat with `-rc2`, `-rc3`, ...
 6. Push the final tag `vX.Y.Z` from the same commit. The workflow publishes
    a normal (non-pre-release) GitHub Release.
 
@@ -210,6 +229,22 @@ fails if the tag has since been moved to another commit. Re-running a failed
 release job is safe: the combined artifact is overwritten, and if the GitHub
 Release already exists its assets are replaced (`gh release upload --clobber`;
 its title and notes are left as they are).
+
+### Distribution decisions (EDW-46)
+
+Decided for the first public release (v3.0.0); revisit when download numbers
+justify the cost of signing.
+
+| Topic | Decision |
+| --- | --- |
+| Formats | Windows: Inno Setup installer (per user, no admin) plus portable zip. Linux: `tar.gz`. macOS: zipped `Omnix.app`, labelled **experimental** because it is built by CI but untested on a real Mac. |
+| Code signing | None. No Windows Authenticode certificate and no Apple Developer ID signing or notarization, so SmartScreen and Gatekeeper warn on first launch. The README and release notes explain how to proceed. |
+| Integrity | Every release ships `SHA256SUMS.txt` covering all release files; users are told to verify before running. |
+| Updates | No auto-update or update check. Users download new releases from GitHub Releases; settings in `~/.gaming_ai_assistant` carry over. |
+
+Revisit signing (an Authenticode certificate, Apple notarization, or both) if
+downloads grow enough that SmartScreen/Gatekeeper friction costs users; adding
+auto-update should only follow signing, since unsigned self-updates are unsafe.
 
 ## 2026-09-07 remediation record
 

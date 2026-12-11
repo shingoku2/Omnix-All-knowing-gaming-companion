@@ -32,23 +32,31 @@ the release version.
 
 | OS | File | How to run |
 | --- | --- | --- |
-| Windows 10/11 (x64) | `Omnix-<version>-windows-x64-setup.exe` (installer) | Run the installer, then launch Omnix. |
+| Windows 10/11 (x64) | `Omnix-<version>-windows-x64-setup.exe` (installer) | Run the installer, then launch Omnix from the Start menu. |
 | Windows 10/11 (x64) | `Omnix-<version>-windows-x64.zip` (portable) | Extract the zip and run `Omnix.exe` from the extracted folder. |
 | Linux (x64) | `Omnix-<version>-linux-x64.tar.gz` | Extract, then run `./Omnix/Omnix`. |
-| macOS (Apple Silicon) — **experimental** | `Omnix-<version>-macos-arm64.zip` | Extract and open `Omnix.app`. |
+| macOS (Apple Silicon) — **experimental** | `Omnix-<version>-macos-arm64.zip` (contains `Omnix.app`) | Extract and open `Omnix.app`. |
+
+The Windows installer installs for your user only (no administrator rights
+needed; there is no all-users option) into `%LOCALAPPDATA%\Programs\Omnix`,
+adds a Start menu shortcut and optionally a desktop shortcut. Uninstall it
+from **Settings → Apps**. Uninstalling keeps your settings and data in
+`~/.gaming_ai_assistant` (`%USERPROFILE%\.gaming_ai_assistant` on Windows);
+delete that folder yourself if you want them gone.
 
 > **macOS is experimental.** The macOS build is produced by CI but has never
 > been tested on a real Mac. Expect rough edges and please report issues.
 
 ### Unsigned builds
 
-Omnix builds are **not code-signed**, so your operating system will warn you
-the first time you run them. Before you run a download, **verify it** against
+Omnix builds are **not code-signed** (no Windows Authenticode signature, no
+Apple notarization), so your operating system will warn you the first time you
+run them. Before you run a download, **verify it** against
 `SHA256SUMS.txt` from the same release:
 
 ```powershell
 # Windows (PowerShell): compare the hash with the file's line in SHA256SUMS.txt
-Get-FileHash Omnix-<version>-windows-x64.zip -Algorithm SHA256
+Get-FileHash Omnix-<version>-windows-x64-setup.exe -Algorithm SHA256
 ```
 
 ```bash
@@ -67,8 +75,9 @@ Only if the hash matches, allow the app to run:
 - **macOS Gatekeeper:** right-click `Omnix.app` → **Open**, or open
   **System Settings → Privacy & Security** and click **Open Anyway**.
 
-There is **no auto-update**. To upgrade, download the new release manually.
-Your settings and data are kept (see [Your data](#your-data)).
+There is **no auto-update**. To upgrade, download the new release manually
+(running a newer installer upgrades the existing install). Your settings and
+data are kept (see [Your data](#your-data)).
 
 ## Requirements
 
@@ -193,10 +202,11 @@ pyinstaller Omnix.spec --clean --noconfirm
 CI uses GitHub-hosted Python 3.11 runners for Windows, macOS, and Linux. Ubuntu
 installs `libegl1` for headless PyQt6, and the lint job audits the active
 dependency environment with pip-audit. Tag builds and manual release runs create
-unsigned PyInstaller bundles for all three operating systems. See
-[CI_CD_GUIDE.md](docs/CI_CD_GUIDE.md) for reproduction and troubleshooting.
-Code signing and automatic updates are intentionally outside the 3.0 release
-scope.
+unsigned PyInstaller bundles for all three operating systems plus a Windows
+installer, with a `SHA256SUMS.txt`. See [CI_CD_GUIDE.md](docs/CI_CD_GUIDE.md)
+for reproduction and troubleshooting. Code signing and automatic updates are
+intentionally outside the 3.0 release scope (see
+[Distribution decisions](docs/CI_CD_GUIDE.md#distribution-decisions-edw-46)).
 
 ### Architecture
 
