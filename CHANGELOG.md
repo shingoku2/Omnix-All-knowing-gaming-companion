@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `com.shingoku2.omnix`. The user data directory (`~/.gaming_ai_assistant`)
   and the keyring service name (`gaming_ai_assistant`) are unchanged, so
   existing settings, profiles, and stored credentials carry over.
+- Reduced the PyInstaller bundle (Linux build: 231 MB → 180 MB on disk,
+  96 MB → 76 MB as `.tar.gz`). The specs now drop the Qt GTK3 platform theme
+  and the GTK/GLib/Pango/Cairo libraries only it needed, embedded-only Qt
+  platform/input plugins, unused image-format plugins and Qt translations, and
+  exclude `lxml` and `pypdfium2` (unused: BeautifulSoup uses `html.parser` and
+  pdfplumber text extraction does not need pdfium). pdfplumber, pdfminer and
+  Pillow are still bundled. UPX is now explicitly off to avoid antivirus false
+  positives.
 
 ### Removed
 
