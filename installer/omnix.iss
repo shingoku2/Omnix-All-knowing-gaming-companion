@@ -5,10 +5,9 @@
 ;        /O<output dir> installer\omnix.iss
 ; and produces Omnix-<label>-windows-x64-setup.exe next to the portable zip.
 ;
-; Per-user install by default (no admin prompt): Omnix goes to
+; Per-user install ONLY (no admin prompt): Omnix goes to
 ; %LOCALAPPDATA%\Programs\Omnix and registers its uninstaller under HKCU, so it
-; appears in Settings > Apps. The setup offers "Install for all users" only
-; through the privileges dialog.
+; appears in Settings > Apps.
 ;
 ; Uninstall removes only {app}. User data (settings, profiles, knowledge packs,
 ; logs) lives in %USERPROFILE%\.gaming_ai_assistant, outside {app}, and is
@@ -39,8 +38,13 @@ AppPublisher=shingoku2
 AppPublisherURL=https://github.com/shingoku2/Omnix-All-knowing-gaming-companion
 AppSupportURL=https://github.com/shingoku2/Omnix-All-knowing-gaming-companion/issues
 AppUpdatesURL=https://github.com/shingoku2/Omnix-All-knowing-gaming-companion/releases
+; Per-user only, on purpose: do not add PrivilegesRequiredOverridesAllowed.
+; In frozen builds Config.save_to_env() (src/omnix/config.py) writes .env next
+; to sys.executable, i.e. into {app}, and the Settings dialog calls it with no
+; fallback. An all-users install in Program Files is read-only for the user, so
+; saving settings would fail. With PrivilegesRequired=lowest, {autopf} is the
+; user-writable %LOCALAPPDATA%\Programs.
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes

@@ -177,7 +177,7 @@ jobs:
           $appId = (Select-String -LiteralPath 'installer\omnix.iss' -Pattern '^AppId=\{\{([0-9A-Fa-f-]+)\}').Matches[0].Groups[1].Value
           $uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$appId}_is1"
           try {
-            $setupArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CURRENTUSER', "/DIR=`"$installDir`"", "/LOG=`"$installLog`"")
+            $setupArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$installLog`"")
             $proc = Start-Process -FilePath (Resolve-Path -LiteralPath $env:SETUP).Path -ArgumentList $setupArgs -Wait -PassThru
             if ($proc.ExitCode -ne 0) { throw "Setup exited with code $($proc.ExitCode)" }
             if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw "Setup did not install $exe" }

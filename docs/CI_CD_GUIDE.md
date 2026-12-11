@@ -165,10 +165,13 @@ Archives are named `Omnix-<label>-<os>-<arch>`: `linux-x64.tar.gz` and
 lacks it) into `Omnix-<label>-windows-x64-setup.exe`, passing
 `/DAppVersion=<__version__>` (from `scripts/release_version.py version`),
 `/DVersionLabel=<label>` and `/DSourceDir=<workspace>\dist\Omnix`. It installs
-per user by default (`PrivilegesRequired=lowest`, into
+per user only (`PrivilegesRequired=lowest` with no
+`PrivilegesRequiredOverridesAllowed`, into
 `%LOCALAPPDATA%\Programs\Omnix`, uninstall entry under HKCU) and never deletes
-`~/.gaming_ai_assistant` on uninstall. CI then installs it silently with
-`/CURRENTUSER` into a temp folder, runs the smoke test against the installed
+`~/.gaming_ai_assistant` on uninstall. There is deliberately no all-users
+option: frozen builds write `.env` next to `Omnix.exe`
+(`Config.save_to_env()`), which would fail under Program Files. CI then installs it silently with
+into a temp folder, runs the smoke test against the installed
 `Omnix.exe`, uninstalls silently and checks that `Omnix.exe` and the uninstall
 registry entry are gone, printing the setup/uninstall logs on failure. The
 `AppId` GUID in `omnix.iss` is fixed (upgrades find the existing install by
@@ -237,7 +240,7 @@ justify the cost of signing.
 
 | Topic | Decision |
 | --- | --- |
-| Formats | Windows: Inno Setup installer (per user, no admin) plus portable zip. Linux: `tar.gz`. macOS: zipped `Omnix.app`, labelled **experimental** because it is built by CI but untested on a real Mac. |
+| Formats | Windows: Inno Setup installer (per user only, no admin) plus portable zip. Linux: `tar.gz`. macOS: zipped `Omnix.app`, labelled **experimental** because it is built by CI but untested on a real Mac. |
 | Code signing | None. No Windows Authenticode certificate and no Apple Developer ID signing or notarization, so SmartScreen and Gatekeeper warn on first launch. The README and release notes explain how to proceed. |
 | Integrity | Every release ships `SHA256SUMS.txt` covering all release files; users are told to verify before running. |
 | Updates | No auto-update or update check. Users download new releases from GitHub Releases; settings in `~/.gaming_ai_assistant` carry over. |

@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   without a restart. `OMNIX_SKIP_SETUP_WIZARD=1` suppresses it. The wizard no
   longer writes `.env`.
 - Windows installer `Omnix-<version>-windows-x64-setup.exe` (Inno Setup),
-  released alongside the portable zip. It installs per user by default (no
+  released alongside the portable zip. It installs per user only (no
   administrator rights), adds a Start menu shortcut and an optional desktop
   shortcut, and uninstalls from Settings → Apps while keeping your data in
   `~/.gaming_ai_assistant`. The release workflow install-tests it on every run

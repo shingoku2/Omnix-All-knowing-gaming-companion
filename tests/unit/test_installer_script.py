@@ -38,9 +38,11 @@ def test_app_id_is_fixed(setup_section):
     assert setup_section["AppId"] == "{{" + EXPECTED_APP_ID + "}"
 
 
-def test_installs_per_user_by_default(setup_section):
+def test_installs_per_user_only(setup_section):
+    # Frozen builds write .env next to Omnix.exe (Config.save_to_env), so an
+    # all-users install under Program Files would break saving settings.
     assert setup_section["PrivilegesRequired"] == "lowest"
-    assert setup_section["PrivilegesRequiredOverridesAllowed"] == "dialog"
+    assert "PrivilegesRequiredOverridesAllowed" not in setup_section
     assert setup_section["DefaultDirName"] == r"{autopf}\{#AppName}"
 
 
