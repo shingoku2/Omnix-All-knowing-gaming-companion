@@ -10,9 +10,14 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-pytestmark = pytest.mark.skipif(
-    sys.platform == "win32", reason="fake executables are POSIX shebang scripts"
-)
+# These launch real child processes and write real files, so they live in the
+# integration suite (AGENTS.md: unit tests mock processes and files).
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.skipif(
+        sys.platform == "win32", reason="fake executables are POSIX shebang scripts"
+    ),
+]
 
 
 @pytest.fixture(scope="module")
