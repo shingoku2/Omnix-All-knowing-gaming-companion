@@ -25,7 +25,10 @@ in [Omnix Tauri](https://github.com/shingoku2/Omnix-Tauri).
 
 Get the latest release from the
 [Releases page](https://github.com/shingoku2/Omnix-All-knowing-gaming-companion/releases).
-Replace `<version>` below with the release version.
+These files appear there starting with the first release (the v3.0.0 release
+candidate). Until a release has been published, use
+[Run from source](#run-from-source) instead. Replace `<version>` below with
+the release version.
 
 | OS | File | How to run |
 | --- | --- | --- |
@@ -40,26 +43,29 @@ Replace `<version>` below with the release version.
 ### Unsigned builds
 
 Omnix builds are **not code-signed**, so your operating system will warn you
-the first time you run them.
-
-- **Windows SmartScreen:** click **More info** → **Run anyway**.
-- **macOS Gatekeeper:** right-click `Omnix.app` → **Open**; or open
-  **System Settings → Privacy & Security** and click **Open Anyway**; or run
-  `xattr -dr com.apple.quarantine Omnix.app` in Terminal.
-
-Verify your download against `SHA256SUMS.txt` from the same release:
+the first time you run them. Before you run a download, **verify it** against
+`SHA256SUMS.txt` from the same release:
 
 ```powershell
-# Windows (PowerShell): compare the hash with the line in SHA256SUMS.txt
+# Windows (PowerShell): compare the hash with the file's line in SHA256SUMS.txt
 Get-FileHash Omnix-<version>-windows-x64.zip -Algorithm SHA256
 ```
 
 ```bash
 # Linux (run in the folder containing the download and SHA256SUMS.txt)
 sha256sum -c SHA256SUMS.txt --ignore-missing
-# macOS
-shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 ```
+
+```bash
+# macOS: compare the printed hash with the file's line in SHA256SUMS.txt
+shasum -a 256 Omnix-<version>-macos-arm64.zip
+```
+
+Only if the hash matches, allow the app to run:
+
+- **Windows SmartScreen:** click **More info** → **Run anyway**.
+- **macOS Gatekeeper:** right-click `Omnix.app` → **Open**, or open
+  **System Settings → Privacy & Security** and click **Open Anyway**.
 
 There is **no auto-update**. To upgrade, download the new release manually.
 Your settings and data are kept (see [Your data](#your-data)).
@@ -109,7 +115,8 @@ recovery backups under `backups/`.
   **System Settings** (default `http://localhost:11434`).
 - **Crashes or startup errors:** the log file is in the `logs/` folder of
   your data directory (see [Your data](#your-data)); the path is also printed
-  at startup. Include it when reporting an issue.
+  at startup. Include it when reporting an issue, but review it for secrets
+  (such as credentials in a custom Ollama host URL) before sharing.
 - **Macros unavailable:** on macOS grant Accessibility permission; on Linux
   use an X11 session (Wayland intentionally disables automation).
 
