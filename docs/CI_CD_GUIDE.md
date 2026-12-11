@@ -150,7 +150,7 @@ signing and automatic updates remain outside the Omnix 3.0 workflow. Review
 | --- | --- | --- |
 | Version guard (`scripts/release_version.py label`) | `__init__.py` and `pyproject.toml` versions must match; label `<version>-dev.<short sha>` | Same check, plus the tag must be `v<version>` or `v<version>-rcN`; label is the tag without `v` |
 | Build (per OS) | PyInstaller build, smoke test, package, upload one artifact per OS | Same |
-| Checksums and release | Download archives, write `SHA256SUMS.txt`, write release notes, upload combined `Omnix-<label>-all` artifact | Same, then `gh release create` (pre-release when the tag contains `rc`) |
+| Checksums and release | Download archives, write `SHA256SUMS.txt`, write release notes, upload combined `Omnix-<label>-all` artifact | Same, then check the tag still points at the built commit and `gh release create` (pre-release when the tag contains `rc`), or `gh release upload --clobber` if the release already exists |
 
 Archives are named `Omnix-<label>-<os>-<arch>`: `linux-x64.tar.gz` and
 `windows-x64.zip` contain the `Omnix/` folder, and `macos-<arch>.zip` (made with
@@ -204,6 +204,12 @@ A tag that does not match the version (for example `v3.0.1` while the code says
 tag build, fix the problem, delete the tag locally and remotely
 (`git push origin :refs/tags/vX.Y.Z-rc1`; also delete the Release if one was
 created) and push it again, or move on to the next `-rcN`.
+
+Every job checks out the triggering commit (`github.sha`), and the release job
+fails if the tag has since been moved to another commit. Re-running a failed
+release job is safe: the combined artifact is overwritten, and if the GitHub
+Release already exists its assets are replaced (`gh release upload --clobber`;
+its title and notes are left as they are).
 
 ## 2026-09-07 remediation record
 
