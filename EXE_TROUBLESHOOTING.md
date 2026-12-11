@@ -6,8 +6,8 @@ default and do not require OpenAI, Anthropic, or Gemini API keys.
 ## Start with the debug build
 
 ```powershell
-python -m PyInstaller GamingAIAssistant_DEBUG.spec --clean --noconfirm
-dist\GamingAIAssistant_DEBUG\GamingAIAssistant_DEBUG.exe
+python -m PyInstaller Omnix_DEBUG.spec --clean --noconfirm
+dist\Omnix_DEBUG\Omnix_DEBUG.exe
 ```
 
 The console shows the startup log and the exact missing dependency or Qt
@@ -15,7 +15,7 @@ platform error. Rebuild after installing dependencies with:
 
 ```powershell
 python -m pip install --upgrade "setuptools>=83" ".[dev,build]"
-python -m PyInstaller GamingAIAssistant.spec --clean --noconfirm
+python -m PyInstaller Omnix.spec --clean --noconfirm
 ```
 
 ## Common fixes

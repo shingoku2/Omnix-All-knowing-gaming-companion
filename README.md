@@ -82,7 +82,7 @@ black --check src tests
 isort --check-only src tests
 flake8 src/omnix --select=E9,F63,F7,F82
 bandit -r src/omnix -ll
-pyinstaller GamingAIAssistant.spec --clean --noconfirm
+pyinstaller Omnix.spec --clean --noconfirm
 ```
 
 CI uses GitHub-hosted Python 3.11 runners for Windows, macOS, and Linux. Ubuntu
