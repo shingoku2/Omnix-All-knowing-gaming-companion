@@ -88,12 +88,11 @@ jobs:
           LABEL: ${{ needs.version.outputs.label }}
           PLATFORM: ${{ matrix.platform }}
         run: |
-          machine=$(python -c "import platform; print(platform.machine().lower())")
-          case "$machine" in
-            x86_64|amd64) arch=x64 ;;
-            arm64|aarch64) arch=arm64 ;;
-            *) echo "::error::Unknown machine architecture: $machine"; exit 1 ;;
-          esac
+          # Windows Python prints CRLF under Git Bash; strip the CR. The
+          # script fails (and so does this assignment under bash -e) on an
+          # unknown machine.
+          arch=$(python scripts/release_version.py arch | tr -d '\r[:space:]')
+          echo "Architecture: $arch"
           name="Omnix-$LABEL-$PLATFORM-$arch"
           case "$PLATFORM" in
             linux)

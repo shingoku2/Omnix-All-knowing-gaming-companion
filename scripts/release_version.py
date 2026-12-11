@@ -9,14 +9,18 @@ Usage:
     python scripts/release_version.py notes --output release-notes.md
         Writes the CHANGELOG section for __version__ (falling back to
         [Unreleased]) plus the fixed release disclaimer.
+    python scripts/release_version.py arch [--machine AMD64]
+        Prints the artifact architecture (x64 or arm64) for platform.machine()
+        or the given machine name. Does not check versions.
 
-Every command first checks that src/omnix/__init__.py __version__ equals
+Every other command first checks that src/omnix/__init__.py __version__ equals
 pyproject.toml [project].version and exits non-zero if they disagree.
 """
 
 from __future__ import annotations
 
 import argparse
+import platform
 import re
 import sys
 import tomllib
@@ -97,6 +101,27 @@ def dev_label(short_sha: str, version: str) -> str:
     return f"{version}-dev.{short_sha}"
 
 
+_ARCH_ALIASES = {
+    "x86_64": "x64",
+    "amd64": "x64",
+    "x64": "x64",
+    "arm64": "arm64",
+    "aarch64": "arm64",
+}
+
+
+def normalize_arch(machine: str) -> str:
+    """Map a platform.machine() value to the artifact arch name (x64 or arm64).
+
+    Strips whitespace (Windows Python run from Git Bash leaves a trailing CR)
+    and ignores case (Windows reports AMD64/ARM64).
+    """
+    arch = _ARCH_ALIASES.get(machine.strip().lower())
+    if arch is None:
+        raise ReleaseVersionError(f"Unknown machine architecture: {machine.strip()!r}")
+    return arch
+
+
 def changelog_section(changelog: str, version: str) -> str:
     """Return the body of the "## <version>" section, else "## [Unreleased]".
 
@@ -135,10 +160,15 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT) -> int:
     source.add_argument("--dev", metavar="SHORT_SHA", help="short commit SHA for a dev build")
     notes = sub.add_parser("notes", help="write GitHub release notes")
     notes.add_argument("--output", type=Path, required=True)
+    arch = sub.add_parser("arch", help="print the artifact architecture (x64 or arm64)")
+    arch.add_argument("--machine", help="machine name to map (default: platform.machine())")
     args = parser.parse_args(argv)
 
     try:
-        if args.command == "label":
+        if args.command == "arch":
+            machine = args.machine if args.machine is not None else platform.machine()
+            print(normalize_arch(machine))
+        elif args.command == "label":
             version = checked_version(root)
             print(tag_label(args.tag, version) if args.tag else dev_label(args.dev, version))
         else:

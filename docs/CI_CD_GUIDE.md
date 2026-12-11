@@ -154,7 +154,10 @@ signing and automatic updates remain outside the Omnix 3.0 workflow. Review
 
 Archives are named `Omnix-<label>-<os>-<arch>`: `linux-x64.tar.gz` and
 `windows-x64.zip` contain the `Omnix/` folder, and `macos-<arch>.zip` (made with
-`ditto`, architecture detected on the runner) contains `Omnix.app`.
+`ditto`, architecture detected on the runner) contains `Omnix.app`. The
+`<arch>` comes from `scripts/release_version.py arch`, which maps
+`platform.machine()` case-insensitively (`AMD64`/`x86_64` → `x64`,
+`ARM64`/`aarch64` → `arm64`) and fails on anything else.
 
 **Smoke test.** `scripts/smoke_test_frozen.py <executable> --timeout 15`
 launches the frozen app with `QT_QPA_PLATFORM=offscreen`, a fresh temporary

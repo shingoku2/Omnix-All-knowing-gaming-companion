@@ -73,6 +73,41 @@ def test_dev_label(rv):
         rv.dev_label("not a sha", "3.0.0")
 
 
+@pytest.mark.parametrize(
+    "machine, arch",
+    [
+        ("AMD64", "x64"),
+        ("AMD64\r", "x64"),  # Windows Python under Git Bash
+        ("amd64", "x64"),
+        ("x86_64", "x64"),
+        (" x86_64\n", "x64"),
+        ("ARM64", "arm64"),
+        ("arm64", "arm64"),
+        ("aarch64", "arm64"),
+    ],
+)
+def test_normalize_arch(rv, machine, arch):
+    assert rv.normalize_arch(machine) == arch
+
+
+@pytest.mark.parametrize("machine", ["", "i386", "sparc", "armv7l"])
+def test_normalize_arch_rejects_unknown(rv, machine):
+    with pytest.raises(rv.ReleaseVersionError, match="Unknown machine"):
+        rv.normalize_arch(machine)
+
+
+def test_main_arch(rv, capsys, monkeypatch):
+    assert rv.main(["arch", "--machine", "AMD64\r"]) == 0
+    assert capsys.readouterr().out == "x64\n"
+
+    monkeypatch.setattr(rv.platform, "machine", lambda: "aarch64")
+    assert rv.main(["arch"]) == 0
+    assert capsys.readouterr().out == "arm64\n"
+
+    assert rv.main(["arch", "--machine", "sparc"]) == 1
+    assert "Unknown machine" in capsys.readouterr().err
+
+
 CHANGELOG = """\
 # Changelog
 
