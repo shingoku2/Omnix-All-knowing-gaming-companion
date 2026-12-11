@@ -63,5 +63,7 @@ it with `uv export --frozen --all-extras --no-hashes --no-emit-project -o
 Log redaction: `security.redact_url` masks everything up to the last `@` as
 userinfo, because `urlsplit` ends the netloc at the first `/`, `?` or `#` and
 would leave part of a password typed with those characters in the path or
-query. Over-redacting a URL with `@` in its path is accepted; never relax this
-back to parsing the netloc first.
+query. If an `@` comes after the first `/`, `?` or `#`, the URL is ambiguous
+(password with a delimiter, or `@` in the query) and everything after the
+scheme becomes `***`. Over-redacting is accepted; never relax this back to
+parsing the netloc first.

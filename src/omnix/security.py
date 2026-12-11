@@ -90,10 +90,11 @@ def redact_url(url: Optional[str]) -> str:
     ``http://***@host:11434/api?***``. Users attach logs to bug reports, so a
     host typed with embedded credentials must not reach them verbatim.
 
-    Everything up to the last ``@`` is treated as userinfo, because a typed
-    password can contain ``/``, ``?`` or ``#`` and ``urlsplit`` would then put
-    part of it in the path or query. A URL whose path or query contains ``@``
-    is over-redacted, which is the safe direction for a log line.
+    When an ``@`` comes after the first ``/``, ``?`` or ``#``, the URL is
+    ambiguous: either the password contains that delimiter, or the ``@`` sits
+    in the path, query or fragment (``/api?token=abc@def&key=x``). Neither
+    split is safe to log, so everything after the scheme becomes ``***``.
+    Over-redacting is the safe direction for a log line.
     """
     if not url:
         return ""
@@ -102,6 +103,9 @@ def redact_url(url: Optional[str]) -> str:
     if not sep:
         scheme, rest = "", text
     if "@" in rest:
+        first_delimiter = min((i for i in map(rest.find, "/?#") if i != -1), default=len(rest))
+        if rest.rfind("@") > first_delimiter:
+            return f"{scheme}{sep}***"
         rest = "***@" + rest.rsplit("@", 1)[1]
     try:
         parts = urlsplit("//" + rest)

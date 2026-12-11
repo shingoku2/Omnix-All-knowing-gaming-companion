@@ -94,20 +94,24 @@ class TestSecurityUtilities:
             assert "s3cr3t" not in redact_url(url)
 
     @pytest.mark.parametrize(
-        "url",
+        ("url", "expected"),
         [
-            "http://u:s3/cr3t@gpu-box:11434",
-            "http://u:s3?cr3t@gpu-box:11434",
-            "http://u:s3#cr3t@gpu-box:11434",
-            "u:s3/cr3t@gpu-box:11434",
+            # A password containing / ? or # used to leak through urlsplit.
+            ("http://u:s3/cr3t@gpu-box:11434", "http://***"),
+            ("http://u:s3?cr3t@gpu-box:11434", "http://***"),
+            ("http://u:s3#cr3t@gpu-box:11434", "http://***"),
+            ("u:s3/cr3t@gpu-box:11434", "***"),
+            # An @ in the query or fragment used to leave the rest as the host.
+            ("http://gpu-box:11434/api?token=s3@cr3t&key=s3cr3t", "http://***"),
+            ("http://gpu-box:11434/api#s3@cr3t", "http://***"),
+            ("http://u:p@gpu-box:11434/api?token=s3@cr3t", "http://***"),
         ],
     )
-    def test_redact_url_masks_userinfo_containing_delimiters(self, url):
-        # urlsplit ends the netloc at the first / ? or #, which used to leave
-        # part of such a password in the path, query or fragment.
+    def test_redact_url_fully_masks_ambiguous_at_sign(self, url, expected):
+        # When an @ follows a / ? or #, neither split of the URL is safe to log.
         redacted = redact_url(url)
         assert "s3" not in redacted and "cr3t" not in redacted
-        assert redacted.endswith("***@gpu-box:11434")
+        assert redacted == expected
 
 
 @pytest.mark.unit
