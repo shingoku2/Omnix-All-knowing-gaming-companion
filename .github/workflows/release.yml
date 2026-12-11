@@ -136,18 +136,22 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
+      # Only the per-platform archives: a broader Omnix-<label>-* would also
+      # match the Omnix-<label>-all artifact uploaded by an earlier attempt
+      # of this job and nest it under release/ on a re-run.
       - uses: actions/download-artifact@v7
         with:
-          pattern: Omnix-${{ needs.version.outputs.label }}-*
+          pattern: Omnix-${{ needs.version.outputs.label }}-{linux,windows,macos}-*
           path: release
           merge-multiple: true
       - name: Write SHA256SUMS.txt
         working-directory: release
         run: |
-          ls -l
-          count=$(ls Omnix-* | wc -l)
-          if [ "$count" -ne 3 ]; then
-            echo "::error::Expected 3 archives, found $count"
+          ls -la
+          count=$(find . -mindepth 1 -maxdepth 1 -name 'Omnix-*' -type f | wc -l)
+          total=$(find . -mindepth 1 -maxdepth 1 | wc -l)
+          if [ "$count" -ne 3 ] || [ "$total" -ne 3 ]; then
+            echo "::error::Expected exactly 3 archive files and nothing else, found $count archives in $total entries"
             exit 1
           fi
           sha256sum Omnix-* > SHA256SUMS.txt
@@ -182,15 +186,22 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
+          # Publish only regular files directly under release/.
+          mapfile -t assets < <(find release -mindepth 1 -maxdepth 1 -type f | sort)
+          printf 'Asset: %s\n' "${assets[@]}"
+          if [ "${#assets[@]}" -ne 4 ]; then
+            echo "::error::Expected 3 archives plus SHA256SUMS.txt, found ${#assets[@]} files"
+            exit 1
+          fi
           # On a re-run the release may already exist: replace its assets.
           if gh release view "$TAG" > /dev/null 2>&1; then
             echo "Release $TAG already exists; uploading assets with --clobber"
-            gh release upload "$TAG" release/* --clobber
+            gh release upload "$TAG" "${assets[@]}" --clobber
             exit 0
           fi
           prerelease=""
           case "$TAG" in *rc*) prerelease="--prerelease" ;; esac
-          gh release create "$TAG" release/* \
+          gh release create "$TAG" "${assets[@]}" \
             --verify-tag \
             --title "Omnix $TAG" \
             --notes-file release-notes.md \
