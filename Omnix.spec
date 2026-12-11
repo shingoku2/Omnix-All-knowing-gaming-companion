@@ -17,6 +17,8 @@ import re
 import sys
 
 _SPEC_DIR = os.path.dirname(os.path.abspath(SPEC))
+sys.path.insert(0, os.path.join(_SPEC_DIR, 'scripts'))
+from pyinstaller_trim import trim_analysis  # noqa: E402
 
 
 def _read_version():
@@ -124,10 +126,24 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['IPython', 'black', 'isort', 'mypy', 'pylint', 'pytest', 'tkinter'],
+    excludes=[
+        'IPython', 'black', 'isort', 'mypy', 'pylint', 'pytest', 'tkinter',
+        # bs4 is only used with "html.parser"; lxml is an optional bs4 builder.
+        'lxml',
+        # Only pdfplumber's page.to_image() rendering needs pdfium; Omnix uses
+        # pdfplumber for text extraction (pdfminer), which does not.
+        'pypdfium2', 'pypdfium2_raw',
+    ],
     noarchive=False,
     optimize=0,
 )
+# Drop unused Qt plugins/translations and (on Linux) the host libraries only
+# they linked, e.g. the GTK3 stack behind libqgtk3. See scripts/pyinstaller_trim.py.
+_get_imports = None
+if sys.platform.startswith('linux'):
+    from PyInstaller.depend.bindepend import get_imports as _get_imports
+_TRIMMED = trim_analysis(a, _get_imports)
+print(f'Omnix.spec: trimmed {len(_TRIMMED)} unused Qt plugins/translations/libraries')
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -139,7 +155,9 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    # UPX stays off: UPX-packed executables trigger Windows antivirus false
+    # positives, and UPX is not installed on the build hosts anyway.
+    upx=False,
     console=False,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -154,7 +172,7 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,  # see EXE above
     upx_exclude=[],
     name='Omnix',
 )

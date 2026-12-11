@@ -18,6 +18,8 @@ import re
 import sys
 
 _SPEC_DIR = os.path.dirname(os.path.abspath(SPEC))
+sys.path.insert(0, os.path.join(_SPEC_DIR, 'scripts'))
+from pyinstaller_trim import trim_analysis  # noqa: E402
 
 
 def _read_version():
@@ -118,10 +120,19 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['IPython', 'black', 'isort', 'mypy', 'pylint', 'pytest', 'tkinter'],
+    excludes=[
+        'IPython', 'black', 'isort', 'mypy', 'pylint', 'pytest', 'tkinter',
+        # Same size trimming as Omnix.spec (EDW-41); see the comments there.
+        'lxml', 'pypdfium2', 'pypdfium2_raw',
+    ],
     noarchive=False,
     optimize=0,
 )
+_get_imports = None
+if sys.platform.startswith('linux'):
+    from PyInstaller.depend.bindepend import get_imports as _get_imports
+_TRIMMED = trim_analysis(a, _get_imports)
+print(f'Omnix_DEBUG.spec: trimmed {len(_TRIMMED)} unused Qt plugins/translations/libraries')
 pyz = PYZ(a.pure)
 
 exe = EXE(
@@ -133,7 +144,7 @@ exe = EXE(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
-    upx=True,
+    upx=False,  # see Omnix.spec: avoids AV false positives; UPX not on build hosts
     console=True,
     disable_windowed_traceback=False,
     argv_emulation=False,
@@ -148,7 +159,7 @@ coll = COLLECT(
     a.binaries,
     a.datas,
     strip=False,
-    upx=True,
+    upx=False,
     upx_exclude=[],
     name='Omnix_DEBUG',
 )
