@@ -30,5 +30,6 @@ python -m PyInstaller Omnix.spec --clean --noconfirm
 - **Profile problems:** inspect the latest backup under the profile's
   `backups/schema-*` directory and follow [docs/UPGRADING.md](docs/UPGRADING.md).
 
-Run the debug executable from a writable directory. Logs are written beside the
-process when possible, otherwise under the configured Omnix profile.
+Logs are written to `logs/` under the Omnix profile directory
+(`~/.gaming_ai_assistant` or `OMNIX_CONFIG_DIR`), falling back to the system
+temp directory if that is not writable. The log path is printed at startup.

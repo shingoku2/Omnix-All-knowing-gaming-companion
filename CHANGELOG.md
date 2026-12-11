@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- README install/download docs: per-OS release downloads (macOS marked
+  experimental), Ollama requirements, unsigned-build and checksum
+  instructions, data folder location, quick start and troubleshooting.
+- Removed misleading startup tips: the system-tray tip (there is no tray) and
+  the Ctrl+Shift+G hotkey tip (no global hotkey listener is started yet; use
+  the Toggle Overlay button). Configuration-error help now points to the setup
+  wizard and System Settings instead of a `.env` file beside the `.exe`, and
+  `.env.example` uses the parsed `ctrl+shift+g` hotkey format.
 - Split the Rust/Tauri edition into the standalone
   [Omnix Tauri](https://github.com/shingoku2/Omnix-Tauri) repository with its
   Tauri-specific history, CI, dependency updates, and contributor guidance.
