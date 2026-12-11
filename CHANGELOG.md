@@ -30,8 +30,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   profile directory) skip it. Cancelling still opens the app and does not
   reopen the wizard; re-run it from Quick Settings → Setup Wizard.
   `OMNIX_SKIP_SETUP_WIZARD=1` suppresses it. The wizard no longer writes `.env`.
-- Session recap: a Session Recap button on the dashboard's game panel opens
-  the session recap/coaching dialog for the active game profile.
 
 ### Changed
 

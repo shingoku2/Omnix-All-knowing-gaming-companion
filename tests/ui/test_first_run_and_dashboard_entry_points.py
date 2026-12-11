@@ -1,4 +1,4 @@
-"""First-run setup wizard and dashboard entry points (EDW-43).
+"""First-run setup wizard and its Quick Settings entry point (EDW-43).
 
 The startup tests drive the real ``omnix.__main__.main()`` against a fresh
 ``OMNIX_CONFIG_DIR``; only the slow/system-touching collaborators (game
@@ -21,7 +21,6 @@ import omnix.game_detector as gd_mod
 import omnix.gui as gui_mod
 from omnix.config import Config
 from omnix.gui import MainWindow
-from omnix.session_recap_dialog import SessionRecapDialog
 from omnix.setup_wizard import SetupWizard
 from omnix.ui.design_system import OmnixDesignSystem
 
@@ -164,7 +163,6 @@ def window(qtbot, tmp_path, monkeypatch):
     assistant = MagicMock()
     assistant.current_model = "llama3"
     assistant.provider_instance = SimpleNamespace(default_model="llama3")
-    assistant.current_profile = SimpleNamespace(id="elden_ring", display_name="Elden Ring")
     win = MainWindow(assistant, cfg, object(), OmnixDesignSystem(), None)
     qtbot.addWidget(win)
     yield win
@@ -187,24 +185,3 @@ class TestDashboardEntryPoints:
         assert window.model_combo.currentText() == WIZARD_RESULT["ollama_model"]
         assert window.ai_assistant.current_model == WIZARD_RESULT["ollama_model"]
         assert _saved(Path(window.config.config_dir))["setup_completed"] is True
-
-    def test_session_recap_button_opens_recap_for_active_profile(self, qtbot, window):
-        window.current_game = {"name": "Elden Ring", "exe": "eldenring.exe"}
-
-        window.session_recap_btn.click()
-
-        dialog = window.session_recap_dialog
-        assert isinstance(dialog, SessionRecapDialog)
-        assert dialog.isVisible()
-        assert dialog.game_profile_id == "elden_ring"
-        assert dialog.game_name == "Elden Ring"
-        assert dialog.config is window.config
-        # No logged events yet, so the coach answers without calling a model.
-        qtbot.waitUntil(
-            lambda: "No session activity" in dialog.session_text.toPlainText(), timeout=5000
-        )
-
-        # Reopening replaces the previous dialog instead of stacking them.
-        window.session_recap_btn.click()
-        assert window.session_recap_dialog is not dialog
-        assert not dialog.isVisible()

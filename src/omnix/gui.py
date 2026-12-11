@@ -39,7 +39,6 @@ from omnix.game_profile import GameProfileStore
 from omnix.keybind_manager import KeybindManager
 from omnix.macro_manager import MacroManager
 from omnix.providers_tab import FetchModelsThread
-from omnix.session_recap_dialog import SessionRecapDialog
 from omnix.settings_dialog import TabbedSettingsDialog
 from omnix.setup_wizard import run_setup_wizard
 from omnix.ui.design_system import OmnixDesignSystem, design_system
@@ -358,7 +357,6 @@ class MainWindow(QMainWindow):
             config_dir=str(config_dir) if config_dir is not None else None
         )
         self.settings_dialog: Optional[TabbedSettingsDialog] = None
-        self.session_recap_dialog: Optional[SessionRecapDialog] = None
 
         # Build overlay (native PyQt6 — no WebEngine)
         self.overlay_window = OverlayWindow(ai_assistant, config, self.design_system)
@@ -516,11 +514,6 @@ class MainWindow(QMainWindow):
         self.session_label.setObjectName("game-info-label")
         self.session_label.setWordWrap(True)
         layout.addWidget(self.session_label)
-
-        self.session_recap_btn = QPushButton("SESSION RECAP")
-        self.session_recap_btn.setObjectName("neon-button-secondary")
-        self.session_recap_btn.clicked.connect(self._open_session_recap)
-        layout.addWidget(self.session_recap_btn)
 
         return panel
 
@@ -836,19 +829,6 @@ class MainWindow(QMainWindow):
         if run_setup_wizard(self.config, parent=self):
             self._on_provider_config_changed("ollama", {})
 
-    def _open_session_recap(self) -> None:
-        # The assistant logs chat events under its active profile's ID.
-        profile = getattr(self.ai_assistant, "current_profile", None)
-        profile_id = getattr(profile, "id", None) or self._resolve_game_profile_id(
-            self.current_game
-        )
-        game_name = (self.current_game or {}).get("name") or getattr(profile, "display_name", None)
-        if self.session_recap_dialog is not None:
-            self.session_recap_dialog.close()
-            self.session_recap_dialog.deleteLater()
-        self.session_recap_dialog = SessionRecapDialog(self, profile_id, game_name, self.config)
-        self.session_recap_dialog.show()
-
     def _sync_assistant_model(self, model: str) -> None:
         if not model or self.ai_assistant is None:
             return
@@ -903,8 +883,6 @@ class MainWindow(QMainWindow):
             self.overlay_window._cleanup_threads()
         if self.settings_dialog:
             self.settings_dialog.cleanup_threads()
-        if self.session_recap_dialog is not None:
-            self.session_recap_dialog.close()
         if self.model_fetch_thread and self.model_fetch_thread.isRunning():
             self.model_fetch_thread.requestInterruption()
             if not self.model_fetch_thread.wait(5000):

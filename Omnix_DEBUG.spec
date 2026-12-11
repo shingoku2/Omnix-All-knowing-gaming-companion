@@ -106,7 +106,6 @@ a = Analysis(
         'omnix.knowledge_pack', 'omnix.knowledge_store', 'omnix.knowledge_index',
         'omnix.knowledge_ingestion', 'omnix.knowledge_integration',
         'omnix.knowledge_packs_tab', 'omnix.session_logger', 'omnix.session_coaching',
-        'omnix.session_recap_dialog',
         'psutil', 'requests', 'bs4', 'dotenv', 'cryptography', 'keyring', 'pynput',
         'omnix.ui.design_system', 'omnix.ui.tokens', 'omnix.ui.icons',
         'omnix.ui.components.buttons', 'omnix.ui.components.inputs', 'omnix.ui.components.cards',

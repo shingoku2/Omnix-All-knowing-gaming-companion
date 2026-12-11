@@ -109,7 +109,7 @@ a = Analysis(
         # Knowledge and session management
         'omnix.knowledge_pack', 'omnix.knowledge_store', 'omnix.knowledge_index', 'omnix.knowledge_ingestion',
         'omnix.knowledge_integration', 'omnix.knowledge_packs_tab', 'omnix.session_logger',
-        'omnix.session_coaching', 'omnix.session_recap_dialog',
+        'omnix.session_coaching',
         # Managers
         'omnix.keybind_manager', 'omnix.macro_manager', 'omnix.ui.theme_manager',
         # Utilities
