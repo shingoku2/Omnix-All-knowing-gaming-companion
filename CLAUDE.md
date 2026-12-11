@@ -18,6 +18,12 @@ Tests that compare bytes written through a `TextIOWrapper` must expect
 Windows. Stacked PRs that do not target `main` skip the CI test matrix, so a
 Windows-only failure there first shows up after merge.
 
+`scripts/smoke_test_frozen.py` has two test files: mocked unit tests in
+`tests/unit/test_smoke_test_frozen_checker.py` (fake `Popen` and clock, run on
+every OS) and real-subprocess checks in
+`tests/integration/test_smoke_test_frozen.py` (POSIX only). Change both when
+the checker's behavior changes.
+
 Claude Code cloud sessions run `.claude/hooks/session-start.sh` (registered in
 `.claude/settings.json`). It installs the Qt system libraries, builds `.venv`
 with `.[dev,build]`, and exports the CI test variables (`QT_QPA_PLATFORM`,
