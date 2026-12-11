@@ -5,7 +5,8 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Iterable, Mapping
+from typing import Iterable, Mapping, Optional
+from urllib.parse import urlsplit, urlunsplit
 
 logger = logging.getLogger(__name__)
 
@@ -80,3 +81,26 @@ def redact_sensitive_values(
         else:
             redacted[key] = _redact_value(value, targets)
     return redacted
+
+
+def redact_url(url: Optional[str]) -> str:
+    """Return ``url`` safe to log: userinfo and query string are masked.
+
+    ``http://user:token@host:11434/api?key=x`` becomes
+    ``http://***@host:11434/api?***``. Users attach logs to bug reports, so a
+    host typed with embedded credentials must not reach them verbatim.
+    """
+    if not url:
+        return ""
+    text = str(url)
+    has_scheme = "://" in text
+    try:
+        parts = urlsplit(text if has_scheme else "//" + text)
+        netloc = parts.netloc
+        if "@" in netloc:
+            netloc = "***@" + netloc.rsplit("@", 1)[1]
+        query = "***" if parts.query else ""
+        redacted = urlunsplit((parts.scheme, netloc, parts.path, query, ""))
+    except ValueError:
+        return "<unparseable url>"
+    return redacted if has_scheme else redacted.removeprefix("//")

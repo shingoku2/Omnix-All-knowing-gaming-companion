@@ -23,6 +23,7 @@ from omnix.security import (
     ensure_private_dir,
     ensure_private_file,
     redact_sensitive_values,
+    redact_url,
 )
 from omnix.utils import SafeExecutor, cleanup_logging, error_handler, setup_logging
 
@@ -72,6 +73,25 @@ class TestSecurityUtilities:
         assert redacted["nested"]["items"][1] == "plain"
         # Original input must not be mutated
         assert payload["nested"]["Authorization"] == "Bearer abc"
+
+    @pytest.mark.parametrize(
+        "url, expected",
+        [
+            ("http://localhost:11434", "http://localhost:11434"),
+            ("http://user:token@gpu-box:11434", "http://***@gpu-box:11434"),
+            ("https://token@host/api?key=secret#frag", "https://***@host/api?***"),
+            ("user:pw@host:11434", "***@host:11434"),
+            ("localhost:11434", "localhost:11434"),
+            ("", ""),
+            (None, ""),
+        ],
+    )
+    def test_redact_url_masks_userinfo_and_query(self, url, expected):
+        assert redact_url(url) == expected
+
+    def test_redact_url_never_returns_secret(self):
+        for url in ("http://u:s3cr3t@h", "http://h/?token=s3cr3t", "u:s3cr3t@h:1"):
+            assert "s3cr3t" not in redact_url(url)
 
 
 @pytest.mark.unit

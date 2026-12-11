@@ -25,6 +25,7 @@ from PyQt6.QtWidgets import (
 )
 
 from omnix.provider_tester import ProviderTester
+from omnix.security import redact_url
 
 logger = logging.getLogger(__name__)
 
@@ -584,7 +585,9 @@ class SetupWizard(QDialog):
         Persisting the values is the caller's job (see ``run_setup_wizard``,
         which saves them through ``Config.save()``).
         """
-        logger.info(f"Setup complete: host={self.ollama_host}, model={self.ollama_model}")
+        logger.info(
+            "Setup complete: host=%s, model=%s", redact_url(self.ollama_host), self.ollama_model
+        )
 
         self.setup_complete.emit(
             "ollama",

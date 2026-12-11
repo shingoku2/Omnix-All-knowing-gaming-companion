@@ -9,6 +9,7 @@ import sys
 import traceback
 from pathlib import Path
 
+from omnix.security import redact_url
 from omnix.utils import cleanup_logging, setup_logging
 
 log_file_path = setup_logging()
@@ -126,14 +127,13 @@ def main():
 
         logger.info("Configuration loaded")
         logger.info("  AI Provider: %s", config.ai_provider)
-        logger.info("  Hotkey: %s", config.overlay_hotkey)
         logger.info("  Check interval: %s", config.check_interval)
-        logger.info("  Ollama host: %s", config.ollama_host)
+        logger.info("  Ollama host: %s", redact_url(config.ollama_host))
         logger.info("  Configuration complete: %s", config.is_configured())
 
         print("[OK] Configuration loaded")
         print(f"  AI Provider: {config.ai_provider}")
-        print(f"  Ollama host: {config.ollama_host}")
+        print(f"  Ollama host: {redact_url(config.ollama_host)}")
         if not config.is_configured():
             print("  ⚠️  Ollama host not set - configure it in System Settings")
         print()
