@@ -124,6 +124,9 @@ CHANGELOG = """\
 ## 3.0.0 - 2026-09-05
 
 - Old thing.
+
+[3.1.0]: https://example.com/compare/v3.0.0...v3.1.0
+[3.0.0]: https://example.com/releases/tag/v3.0.0
 """
 
 
@@ -142,6 +145,23 @@ def test_changelog_section_falls_back_to_unreleased(rv):
 def test_changelog_section_requires_some_section(rv):
     with pytest.raises(rv.ReleaseVersionError):
         rv.changelog_section("# Changelog\n", "3.0.0")
+
+
+def test_changelog_section_stops_before_intro_of_next_section(rv):
+    changelog = "# Changelog\n\n## 3.0.0\n\n- A.\n\n## 2.0.0\n\n- B.\n"
+    assert rv.changelog_section(changelog, "3.0.0") == "- A."
+
+
+def test_real_changelog_notes_for_3_0_0(rv):
+    """The real CHANGELOG's 3.0.0 section must not pick up the file intro."""
+    changelog = (REPO_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    body = rv.changelog_section(changelog, "3.0.0")
+
+    assert body.startswith("- Consolidated the application into the installable `omnix`")
+    assert "All notable changes" not in body
+    assert "Keep a Changelog" not in body
+    assert "## " not in body
+    assert "]: http" not in body
 
 
 def test_release_notes_include_fixed_footer(rv, tmp_path):

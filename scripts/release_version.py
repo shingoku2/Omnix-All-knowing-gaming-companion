@@ -30,6 +30,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 _INIT_VERSION_RE = re.compile(r"""^__version__\s*=\s*['"]([^'"]+)['"]""", re.M)
 _HEADING_RE = re.compile(r"^##\s+\[?([^\]\s]+)\]?")
+_LINK_REFERENCE_RE = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*\S")
 _DEV_SHA_RE = re.compile(r"^[0-9a-f]{4,40}$")
 
 # One line per bullet: GitHub renders single newlines in release notes as breaks.
@@ -126,7 +127,9 @@ def changelog_section(changelog: str, version: str) -> str:
     """Return the body of the "## <version>" section, else "## [Unreleased]".
 
     Accepts "## 3.0.0", "## [3.0.0]" and either form followed by a date.
-    The section ends at the next level-2 heading.
+    The section ends at the next level-2 heading. Link-reference definitions
+    such as "[3.0.0]: https://..." are dropped, since Keep a Changelog puts
+    them at the end of the file, inside the last section.
     """
     sections: dict[str, list[str]] = {}
     current: list[str] | None = None
@@ -134,6 +137,8 @@ def changelog_section(changelog: str, version: str) -> str:
         heading = _HEADING_RE.match(line)
         if heading:
             current = sections.setdefault(heading.group(1).lower(), [])
+            continue
+        if _LINK_REFERENCE_RE.match(line):
             continue
         if current is not None:
             current.append(line)
