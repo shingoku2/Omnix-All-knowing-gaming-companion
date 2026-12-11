@@ -11,7 +11,6 @@ from omnix.keybind_manager import Keybind, KeybindManager, MacroKeybind
 from omnix.knowledge_index import KnowledgeIndex, SimpleTFIDFEmbedding
 from omnix.knowledge_pack import KnowledgePack, KnowledgeSource
 from omnix.knowledge_packs_tab import IngestionWorker
-from omnix.licensing import get_installation_id
 from omnix.macro_manager import Macro, MacroStep, MacroStepType
 from omnix.macro_runner import MacroExecutionState, MacroRunner
 from omnix.providers import OllamaProvider
@@ -212,15 +211,6 @@ def test_save_to_env_rejects_line_breaks(tmp_path, monkeypatch):
     with pytest.raises(ValueError):
         config_mod.Config.save_to_env(ollama_host="http://x\nOLLAMA_HOST=http://evil")
     assert env_file.read_text(encoding="utf-8") == "OLLAMA_HOST=http://old:11434\n"
-
-
-@pytest.mark.unit
-def test_installation_id_stable_when_vault_unwritable():
-    store = Mock()
-    store.get_credential.return_value = None
-    store.set_credential.side_effect = RuntimeError("vault unavailable")
-
-    assert get_installation_id(store) == get_installation_id(store)
 
 
 def _worker(pack, save_ok=True, ingest_error=None):

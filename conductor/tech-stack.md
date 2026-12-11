@@ -29,4 +29,3 @@ maintained separately at https://github.com/shingoku2/Omnix-Tauri.
   Windows, and macOS runners; Ubuntu installs `libegl1` for PyQt6.
 - **Linting & Analysis:** Black, isort, flake8 fatal checks, Bandit, targeted
   mypy, and pip-audit with `setuptools>=83` in the audited environment.
-- **Licensing:** Supabase Edge Function; clients have no direct license-table access.

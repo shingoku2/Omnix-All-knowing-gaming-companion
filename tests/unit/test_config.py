@@ -105,3 +105,34 @@ class TestConfigEdgeCases:
         config.set("ai_provider", "test_provider")
         config.reset_to_defaults()
         assert config.get("ai_provider") == "ollama"
+
+    def test_retired_license_keys_in_old_config_are_ignored(self, tmp_path, monkeypatch):
+        """Configs from licensed builds still load; their license keys are kept but unused."""
+        from omnix.config import SETTINGS_VERSION, Config
+
+        monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+        monkeypatch.setenv("SUPABASE_ANON_KEY", "anon-key")
+        monkeypatch.setenv("OMNIX_LICENSE_KEY", "KEY-123")
+        config_path = tmp_path / "config.json"
+        config_path.write_text(
+            json.dumps(
+                {
+                    "settings_version": SETTINGS_VERSION,
+                    "overlay_y": 42,
+                    "supabase_url": "https://example.supabase.co",
+                    "supabase_anon_key": "anon-key",
+                    "license_key": "KEY-123",
+                    "omnix_license_key": "KEY-123",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        config = Config(require_keys=False, config_dir=str(tmp_path))
+
+        assert config.overlay_y == 42
+        for retired in ("supabase_url", "supabase_anon_key", "license_key", "omnix_license_key"):
+            assert not hasattr(config, retired)
+        assert config.save()
+        saved = json.loads(config_path.read_text(encoding="utf-8"))
+        assert saved["overlay_y"] == 42

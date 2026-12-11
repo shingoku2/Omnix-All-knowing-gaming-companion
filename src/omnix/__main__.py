@@ -185,37 +185,6 @@ def main():
         print()
 
         logger.info("Calling run_gui()...")
-
-        # ── License check ────────────────────────────────────────────────────────
-        from omnix.licensing import get_validator
-
-        _license_key = credential_store.get_credential("omnix", "license_key") or os.getenv(
-            "OMNIX_LICENSE_KEY", ""
-        )
-
-        _supabase_url = os.getenv("SUPABASE_URL", "")
-        _supabase_key = os.getenv("SUPABASE_ANON_KEY", "")
-
-        # Skip licensing in dev mode
-        _dev_mode = os.getenv("OMNIX_DEV_MODE", "").lower() in ("1", "true", "yes")
-
-        if not _dev_mode and _supabase_url:
-            _validator = get_validator(_supabase_url, _supabase_key, credential_store)
-            _valid, _msg = _validator.validate(_license_key) if _license_key else (False, "No key")
-
-            if not _valid:
-                from PyQt6.QtWidgets import QApplication
-
-                from omnix.license_dialog import LicenseDialog
-
-                _app = QApplication.instance()
-                if _app is None:
-                    _app = QApplication(sys.argv)
-                dlg = LicenseDialog(_validator)
-                if dlg.exec() != dlg.DialogCode.Accepted:
-                    logger.warning("License not activated. Exiting.")
-                    sys.exit(1)
-
         run_gui(ai_assistant, config, credential_store, design_system, game_detector)
         logger.info("GUI exited normally")
 
