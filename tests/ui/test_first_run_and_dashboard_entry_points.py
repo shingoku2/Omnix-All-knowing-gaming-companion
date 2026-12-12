@@ -9,6 +9,7 @@ are replaced.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -175,6 +176,71 @@ def window(qtbot, tmp_path, monkeypatch):
     qtbot.addWidget(win)
     yield win
     win.close()
+
+
+@pytest.mark.ui
+class TestStartupConsoleText:
+    """EDW-44: startup output must not advertise features the app lacks."""
+
+    def test_startup_tips_do_not_mention_tray_or_unwired_hotkey(
+        self, startup, monkeypatch, capsys, caplog
+    ):
+        monkeypatch.setenv("OMNIX_SKIP_SETUP_WIZARD", "1")
+        # A host with embedded credentials must not reach stdout or the log.
+        monkeypatch.setenv("OLLAMA_HOST", "http://user:s3cr3t@gpu-box:11434")
+
+        with caplog.at_level(logging.DEBUG):
+            startup.run()
+
+        out = capsys.readouterr().out
+        logged = "\n".join(record.getMessage() for record in caplog.records)
+        assert "Tips:" in out
+        assert "TOGGLE OVERLAY" in out
+        assert "Configuration loaded" in logged
+        for text in (out, logged):
+            assert "system tray" not in text.lower()
+            # No global hotkey listener is started, so don't promise one.
+            assert "ctrl+shift+g" not in text.lower()
+            assert "hotkey" not in text.lower()
+            assert "s3cr3t" not in text
+        assert "Ollama host: http://***@gpu-box:11434" in out
+        assert "Ollama host: http://***@gpu-box:11434" in logged
+
+    def test_wizard_finish_logs_redacted_host(self, caplog):
+        wizard = MagicMock(ollama_host="http://user:s3cr3t@gpu-box:11434", ollama_model="llama3")
+
+        with caplog.at_level(logging.INFO, logger="omnix.setup_wizard"):
+            SetupWizard.finish_setup(wizard)
+
+        logged = "\n".join(record.getMessage() for record in caplog.records)
+        assert "host=http://***@gpu-box:11434" in logged
+        assert "s3cr3t" not in logged
+        # The real host (with credentials) is still handed to the caller.
+        wizard.setup_complete.emit.assert_called_once_with(
+            "ollama",
+            {"ollama_host": "http://user:s3cr3t@gpu-box:11434", "ollama_model": "llama3"},
+        )
+
+    def test_config_error_points_to_wizard_and_settings_not_env_file(
+        self, startup, monkeypatch, capsys
+    ):
+        monkeypatch.setenv("OMNIX_SKIP_SETUP_WIZARD", "1")
+
+        def bad_detector():
+            raise ValueError("bad setting")
+
+        monkeypatch.setattr(gd_mod, "GameDetector", bad_detector)
+
+        with pytest.raises(SystemExit):
+            startup.run()
+
+        out = capsys.readouterr().out
+        assert "Configuration Error: bad setting" in out
+        assert "same folder as the .exe" not in out
+        assert "Edit .env" not in out
+        assert "setup wizard" in out
+        assert "System Settings" in out
+        assert "ollama.com/download" in out
 
 
 @pytest.mark.ui

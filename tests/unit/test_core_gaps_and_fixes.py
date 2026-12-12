@@ -23,6 +23,7 @@ from omnix.security import (
     ensure_private_dir,
     ensure_private_file,
     redact_sensitive_values,
+    redact_url,
 )
 from omnix.utils import SafeExecutor, cleanup_logging, error_handler, setup_logging
 
@@ -72,6 +73,45 @@ class TestSecurityUtilities:
         assert redacted["nested"]["items"][1] == "plain"
         # Original input must not be mutated
         assert payload["nested"]["Authorization"] == "Bearer abc"
+
+    @pytest.mark.parametrize(
+        "url, expected",
+        [
+            ("http://localhost:11434", "http://localhost:11434"),
+            ("http://user:token@gpu-box:11434", "http://***@gpu-box:11434"),
+            ("https://token@host/api?key=secret#frag", "https://***@host/api?***"),
+            ("user:pw@host:11434", "***@host:11434"),
+            ("localhost:11434", "localhost:11434"),
+            ("", ""),
+            (None, ""),
+        ],
+    )
+    def test_redact_url_masks_userinfo_and_query(self, url, expected):
+        assert redact_url(url) == expected
+
+    def test_redact_url_never_returns_secret(self):
+        for url in ("http://u:s3cr3t@h", "http://h/?token=s3cr3t", "u:s3cr3t@h:1"):
+            assert "s3cr3t" not in redact_url(url)
+
+    @pytest.mark.parametrize(
+        ("url", "expected"),
+        [
+            # A password containing / ? or # used to leak through urlsplit.
+            ("http://u:s3/cr3t@gpu-box:11434", "http://***"),
+            ("http://u:s3?cr3t@gpu-box:11434", "http://***"),
+            ("http://u:s3#cr3t@gpu-box:11434", "http://***"),
+            ("u:s3/cr3t@gpu-box:11434", "***"),
+            # An @ in the query or fragment used to leave the rest as the host.
+            ("http://gpu-box:11434/api?token=s3@cr3t&key=s3cr3t", "http://***"),
+            ("http://gpu-box:11434/api#s3@cr3t", "http://***"),
+            ("http://u:p@gpu-box:11434/api?token=s3@cr3t", "http://***"),
+        ],
+    )
+    def test_redact_url_fully_masks_ambiguous_at_sign(self, url, expected):
+        # When an @ follows a / ? or #, neither split of the URL is safe to log.
+        redacted = redact_url(url)
+        assert "s3" not in redacted and "cr3t" not in redacted
+        assert redacted == expected
 
 
 @pytest.mark.unit

@@ -15,6 +15,7 @@ from omnix.providers import (
     ProviderError,
     create_provider,
 )
+from omnix.security import redact_url
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ class AIRouter:
             self._provider = create_provider(
                 "ollama", base_url=base_url, default_model=default_model
             )
-            logger.info(f"Initialized Ollama provider at {base_url}")
+            logger.info("Initialized Ollama provider at %s", redact_url(base_url))
         except Exception as e:
             logger.warning(f"Failed to initialize Ollama provider: {e}")
 
@@ -221,7 +222,7 @@ class AIRouter:
         """
         self.config.ollama_host = host
         self._initialize_provider()
-        logger.info(f"Updated Ollama host to: {host}")
+        logger.info("Updated Ollama host to: %s", redact_url(host))
 
     def reload_providers(self) -> None:
         """

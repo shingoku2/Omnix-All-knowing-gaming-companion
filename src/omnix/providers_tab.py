@@ -22,6 +22,7 @@ from PyQt6.QtWidgets import (
 
 from omnix.config import Config
 from omnix.provider_tester import ProviderTester
+from omnix.security import redact_url
 
 logger = logging.getLogger(__name__)
 
@@ -402,7 +403,9 @@ class ProvidersTab(QWidget):
         self.config.ollama_model = config_values["ollama_model"]
         self.config_changed.emit(config_values)
         logger.info(
-            f"Applied Ollama config: host={config_values['ollama_host']}, model={config_values['ollama_model']}"
+            "Applied Ollama config: host=%s, model=%s",
+            redact_url(config_values["ollama_host"]),
+            config_values["ollama_model"],
         )
 
     def save_provider_config(self) -> bool:

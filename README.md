@@ -21,9 +21,110 @@ in [Omnix Tauri](https://github.com/shingoku2/Omnix-Tauri).
   password-derived fallback where a keyring is unavailable.
 - Versioned, automatic profile migrations with timestamped recovery backups.
 
-## Install and run
+## Download
 
-Install Python 3.11 or newer and [Ollama](https://ollama.com/), then run:
+Get the latest release from the
+[Releases page](https://github.com/shingoku2/Omnix-All-knowing-gaming-companion/releases).
+These files appear there starting with the first release (the v3.0.0 release
+candidate). Until a release has been published, use
+[Run from source](#run-from-source) instead. Replace `<version>` below with
+the release version.
+
+| OS | File | How to run |
+| --- | --- | --- |
+| Windows 10/11 (x64) | `Omnix-<version>-windows-x64-setup.exe` (installer) | Run the installer, then launch Omnix. |
+| Windows 10/11 (x64) | `Omnix-<version>-windows-x64.zip` (portable) | Extract the zip and run `Omnix.exe` from the extracted folder. |
+| Linux (x64) | `Omnix-<version>-linux-x64.tar.gz` | Extract, then run `./Omnix/Omnix`. |
+| macOS (Apple Silicon) — **experimental** | `Omnix-<version>-macos-arm64.zip` | Extract and open `Omnix.app`. |
+
+> **macOS is experimental.** The macOS build is produced by CI but has never
+> been tested on a real Mac. Expect rough edges and please report issues.
+
+### Unsigned builds
+
+Omnix builds are **not code-signed**, so your operating system will warn you
+the first time you run them. Before you run a download, **verify it** against
+`SHA256SUMS.txt` from the same release:
+
+```powershell
+# Windows (PowerShell): compare the hash with the file's line in SHA256SUMS.txt
+Get-FileHash Omnix-<version>-windows-x64.zip -Algorithm SHA256
+```
+
+```bash
+# Linux (run in the folder containing the download and SHA256SUMS.txt)
+sha256sum -c SHA256SUMS.txt --ignore-missing
+```
+
+```bash
+# macOS: compare the printed hash with the file's line in SHA256SUMS.txt
+shasum -a 256 Omnix-<version>-macos-arm64.zip
+```
+
+Only if the hash matches, allow the app to run:
+
+- **Windows SmartScreen:** click **More info** → **Run anyway**.
+- **macOS Gatekeeper:** right-click `Omnix.app` → **Open**, or open
+  **System Settings → Privacy & Security** and click **Open Anyway**.
+
+There is **no auto-update**. To upgrade, download the new release manually.
+Your settings and data are kept (see [Your data](#your-data)).
+
+## Requirements
+
+- [Ollama](https://ollama.com/download) installed and running.
+- At least one model pulled, for example:
+
+  ```bash
+  ollama pull llama3
+  ```
+
+No API key or account is needed: Omnix talks to your local Ollama server.
+Ollama is the only AI provider you can configure in the app; to use a
+different Ollama host or model, open **System Settings** or re-run the setup
+wizard from **Quick Settings → Setup Wizard**.
+
+## Quick start
+
+1. Install and start Ollama, and pull a model (see [Requirements](#requirements)).
+2. Launch Omnix. On first run the **setup wizard** checks that Ollama is
+   reachable, helps you install it if not, and lets you pick a model.
+3. Type a question in the chat. Start a game and Omnix detects it within a
+   few seconds and tailors its answers to that game.
+4. Use **Toggle Overlay** to show the in-game overlay.
+
+## Your data
+
+Settings and data are stored in a `.gaming_ai_assistant` folder in your home
+directory (a legacy name, kept for compatibility):
+
+- Windows: `%USERPROFILE%\.gaming_ai_assistant`
+  (e.g. `C:\Users\<you>\.gaming_ai_assistant`)
+- Linux/macOS: `~/.gaming_ai_assistant`
+
+Set the `OMNIX_CONFIG_DIR` environment variable to use a different folder.
+The folder holds `config.json` (your settings), keybinds, macros, theme,
+knowledge packs, the encrypted credential vault, logs under `logs/`, and
+recovery backups under `backups/`.
+
+## Troubleshooting
+
+- **Omnix cannot reach Ollama / no models listed:** make sure Ollama is running
+  (`ollama list` should work in a terminal) and that you have pulled a model.
+  Then re-run **Quick Settings → Setup Wizard** or check the host in
+  **System Settings** (default `http://localhost:11434`).
+- **Crashes or startup errors:** the log file is in the `logs/` folder of
+  your data directory (see [Your data](#your-data)); the path is also printed
+  at startup. Include it when reporting an issue, but review it for secrets
+  (such as credentials in a custom Ollama host URL) before sharing.
+- **Macros unavailable:** on macOS grant Accessibility permission; on Linux
+  use an X11 session (Wayland intentionally disables automation).
+
+## Development
+
+### Run from source
+
+Install Python 3.11.5 or newer and [Ollama](https://ollama.com/), then run:
 
 ```bash
 python -m venv .venv
@@ -45,11 +146,12 @@ pytest
 ```
 
 `python main.py` remains available as a source-checkout compatibility entry
-point. The installed command is `omnix`.
+point. The installed command is `omnix`. For building and debugging desktop
+bundles, see [EXE_TROUBLESHOOTING.md](EXE_TROUBLESHOOTING.md).
 
-## Desktop support
+### Desktop support
 
-| Platform | Dashboard/overlay | Game detection | Macros/global hotkeys |
+| Platform | Dashboard/overlay | Game detection | Macros/global input |
 | --- | --- | --- | --- |
 | Windows 10/11 | Supported | Supported | Supported |
 | macOS 13+ | Supported | Supported | Supported after Accessibility permission |
@@ -57,11 +159,12 @@ point. The installed command is `omnix`.
 | Linux Wayland | Supported | Supported | Disabled with an explanation |
 
 Wayland intentionally blocks synthetic global input in Omnix. Use an X11
-session if macros or global hotkeys are required. Games with anti-cheat rules
+session if macros are required. Global hotkeys are not started by the app yet,
+so the overlay is toggled from the dashboard. Games with anti-cheat rules
 may prohibit automation regardless of operating-system support; users are
 responsible for the rules of each game.
 
-## Configuration and upgrades
+### Configuration and upgrades
 
 User data remains in `~/.gaming_ai_assistant` by default. Override it with
 `OMNIX_CONFIG_DIR`. On startup, Omnix upgrades older profiles before loading
@@ -76,7 +179,7 @@ Important environment variables:
 
 Do not commit `.env`, API credentials, or encrypted user vaults.
 
-## Quality and releases
+### Quality and releases
 
 ```bash
 pytest
@@ -95,7 +198,7 @@ unsigned PyInstaller bundles for all three operating systems. See
 Code signing and automatic updates are intentionally outside the 3.0 release
 scope.
 
-## Architecture
+### Architecture
 
 The installable package lives in `src/omnix`. UI code depends on application
 services and stores; persistence and integrations do not depend on PyQt. See
