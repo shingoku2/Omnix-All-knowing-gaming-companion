@@ -5,7 +5,9 @@
 3. Build with `Omnix.spec` and verify the executable on Windows.
 4. Confirm Ollama connectivity, profile migration backups, credential storage,
    and Accessibility/input permissions where applicable.
-5. Publish the unsigned bundle with its matching version and checksum.
+5. Publish by pushing a `vX.Y.Z-rcN`, then `vX.Y.Z`, tag: the GitHub release
+   workflow builds, smoke tests and attaches the versioned bundles and
+   `SHA256SUMS.txt`. See "Cutting a release" in `docs/CI_CD_GUIDE.md`.
 
 The GitHub release workflow performs the cross-platform build matrix. Code
 signing and update delivery require a separate production security process.

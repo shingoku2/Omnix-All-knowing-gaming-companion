@@ -1,20 +1,5 @@
 # Changelog
 
-## 3.0.0 - 2026-09-05
-
-- Consolidated the application into the installable `omnix` Python package and
-  retired the React and Tauri clients.
-- Added atomic, backed-up profile schema migrations.
-- Added SQLite FTS5 persistence for knowledge chunks with TF-IDF reranking.
-- Added explicit Windows/macOS/X11 capability handling and safe Wayland feature
-  disablement.
-- Moved license lookup and seat enforcement behind a private Supabase Edge
-  Function.
-- Refreshed the native desktop theme, wired macro and knowledge settings, and
-  added cooperative worker shutdown.
-- Added Python 3.11 cross-platform CI, dependency locking, and unsigned desktop
-  release bundles.
-
 All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
@@ -63,6 +48,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pdfplumber text extraction does not need pdfium). pdfplumber, pdfminer and
   Pillow are still bundled. UPX is now explicitly off to avoid antivirus false
   positives.
+- Rewrote the release workflow: tag pushes must match the app version
+  (`vX.Y.Z` or `vX.Y.Z-rcN`), each OS build is smoke tested headless, archives
+  are named `Omnix-<version>-<os>-<arch>` with a `SHA256SUMS.txt`, and tags
+  publish a GitHub Release (a pre-release for `-rcN`). Manual runs build and
+  upload test artifacts without releasing.
 
 ### Removed
 
@@ -105,6 +95,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Unused AI macro generator (`omnix.macro_ai_generator`); no UI reached it.
 - HRM (Hierarchical Reasoning Model) integration: `src/hrm_integration.py`, the HRM Settings tab, `HRM_ENABLED`/`HRM_MAX_INFERENCE_TIME` config, the vendored `HRM-main/` model source, and the Tauri `hrm.rs` reasoning-prefix module. No longer used by the app.
+
+## 3.0.0 - 2026-09-05
+
+- Consolidated the application into the installable `omnix` Python package and
+  retired the React and Tauri clients.
+- Added atomic, backed-up profile schema migrations.
+- Added SQLite FTS5 persistence for knowledge chunks with TF-IDF reranking.
+- Added explicit Windows/macOS/X11 capability handling and safe Wayland feature
+  disablement.
+- Moved license lookup and seat enforcement behind a private Supabase Edge
+  Function.
+- Refreshed the native desktop theme, wired macro and knowledge settings, and
+  added cooperative worker shutdown.
+- Added Python 3.11 cross-platform CI, dependency locking, and unsigned desktop
+  release bundles.
 
 ## [2.0.2] - 2026-08-28
 

@@ -140,11 +140,76 @@ gh run rerun RUN_ID --failed
 
 ## Release workflow
 
-Tag pushes matching `v*` and manual release dispatches build unsigned
-PyInstaller artifacts for Windows, macOS, and Linux. Code signing and automatic
-updates remain outside the Omnix 3.0 workflow. Review
-`.github/workflows/release.yml` and `WINDOWS_BUILD_INSTRUCTIONS.md` before
-changing packaging.
+`.github/workflows/release.yml` builds unsigned PyInstaller bundles from
+`Omnix.spec` on `ubuntu-latest`, `windows-latest` and `macos-latest` (Python
+3.11, `pip install ".[build]"` like CI; `uv.lock` is not used by CI yet). Code
+signing and automatic updates remain outside the Omnix 3.0 workflow. Review
+`WINDOWS_BUILD_INSTRUCTIONS.md` before changing packaging.
+
+| Job | Manual run (`workflow_dispatch`) | Tag push (`v*`) |
+| --- | --- | --- |
+| Version guard (`scripts/release_version.py label`) | `__init__.py` and `pyproject.toml` versions must match; label `<version>-dev.<short sha>` | Same check, plus the tag must be `v<version>` or `v<version>-rcN`; label is the tag without `v` |
+| Build (per OS) | PyInstaller build, smoke test, package, upload one artifact per OS | Same |
+| Checksums and release | Download archives, write `SHA256SUMS.txt`, write release notes, upload combined `Omnix-<label>-all` artifact | Same, then check the tag still points at the built commit and `gh release create` (pre-release when the tag contains `rc`), or `gh release upload --clobber` if the release already exists |
+
+Archives are named `Omnix-<label>-<os>-<arch>`: `linux-x64.tar.gz` and
+`windows-x64.zip` contain the `Omnix/` folder, and `macos-<arch>.zip` (made with
+`ditto`, architecture detected on the runner) contains `Omnix.app`. The
+`<arch>` comes from `scripts/release_version.py arch`, which maps
+`platform.machine()` case-insensitively (`AMD64`/`x86_64` → `x64`,
+`ARM64`/`aarch64` → `arm64`) and fails on anything else.
+
+**Smoke test.** `scripts/smoke_test_frozen.py <executable> --timeout 15`
+launches the frozen app with `QT_QPA_PLATFORM=offscreen`, a fresh temporary
+`OMNIX_CONFIG_DIR` and `OMNIX_SKIP_SETUP_WIZARD=1`, then fails unless the
+process is still running after 15 seconds and
+`<OMNIX_CONFIG_DIR>/logs/gaming_ai_assistant_*.log` contains
+`Calling run_gui()`. The log is checked instead of stdout because the Windows
+build has no console. On failure the step prints the log tail. Run it locally
+after `pyinstaller Omnix.spec --clean --noconfirm`:
+
+```bash
+python scripts/smoke_test_frozen.py dist/Omnix/Omnix   # Omnix.exe on Windows,
+                                                       # dist/Omnix.app/Contents/MacOS/Omnix on macOS
+```
+
+**Release notes** come from `scripts/release_version.py notes`: the
+`## <version>` / `## [<version>]` section of `CHANGELOG.md` (falling back to
+`## [Unreleased]`), followed by a fixed block about unsigned builds
+(SmartScreen/Gatekeeper), checking `SHA256SUMS.txt`, the lack of auto-update,
+and the experimental, untested macOS build. The notes are generated on manual
+runs too and included in the combined artifact, so check them there before
+tagging.
+
+### Cutting a release
+
+1. Bump the version in **both** `pyproject.toml` (`[project].version`) and
+   `src/omnix/__init__.py` (`__version__`). The workflow fails if they differ.
+2. Update `CHANGELOG.md`: add a `## [X.Y.Z] - YYYY-MM-DD` section (or keep the
+   changes under `## [Unreleased]`). Merge to `main`.
+3. Test without tagging: *Actions → Release → Run workflow* on `main` (or
+   `gh workflow run release.yml --ref main`). Download the
+   `Omnix-X.Y.Z-dev.<sha>-all` artifact, check `release-notes.md`, and try the
+   archives. No GitHub Release is created.
+4. Push a release candidate tag:
+   `git tag vX.Y.Z-rc1 && git push origin vX.Y.Z-rc1`. The workflow
+   publishes a **pre-release** with the three archives and `SHA256SUMS.txt`.
+5. Check the pre-release page: assets, checksums, notes, and a manual install
+   on Windows. Fix issues and repeat with `-rc2`, `-rc3`, ...
+6. Push the final tag `vX.Y.Z` from the same commit. The workflow publishes
+   a normal (non-pre-release) GitHub Release.
+
+A tag that does not match the version (for example `v3.0.1` while the code says
+`3.0.0`) fails in the version guard before anything is built. To retry a failed
+tag build, fix the problem, delete the tag locally and remotely
+(`git push origin :refs/tags/vX.Y.Z-rc1`; also delete the Release if one was
+created) and push it again, or move on to the next `-rcN`.
+
+Every job checks out the triggering commit (`github.sha`), and the release job
+fails if the tag has since been moved to another commit. Re-running a failed
+release job is safe: the combined artifact is overwritten, and if the GitHub
+Release already exists its assets are replaced (`gh release upload --clobber`;
+its title and notes are left as they are).
 
 ## 2026-09-07 remediation record
 

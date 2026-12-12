@@ -13,6 +13,17 @@ CI uses GitHub-hosted Python 3.11 runners on Ubuntu, Windows, and macOS. Read
 [docs/CI_CD_GUIDE.md](docs/CI_CD_GUIDE.md) before changing runner packages,
 headless Qt setup, path-sensitive tests, or dependency auditing.
 
+Tests that compare bytes written through a `TextIOWrapper` must expect
+`os.linesep`, not `"\n"`: with `newline=None` the wrapper writes `"\r\n"` on
+Windows. Stacked PRs that do not target `main` skip the CI test matrix, so a
+Windows-only failure there first shows up after merge.
+
+`scripts/smoke_test_frozen.py` has two test files: mocked unit tests in
+`tests/unit/test_smoke_test_frozen_checker.py` (fake `Popen` and clock, run on
+every OS) and real-subprocess checks in
+`tests/integration/test_smoke_test_frozen.py` (POSIX only). Change both when
+the checker's behavior changes.
+
 Claude Code cloud sessions run `.claude/hooks/session-start.sh` (registered in
 `.claude/settings.json`). It installs the Qt system libraries, builds `.venv`
 with `.[dev,build]`, and exports the CI test variables (`QT_QPA_PLATFORM`,
