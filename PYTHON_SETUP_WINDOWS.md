@@ -23,5 +23,5 @@ single source of truth; do not maintain a second list of hidden imports.
 
 If PowerShell blocks activation, run
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or invoke
-`.venv\Scripts\python.exe` directly. Keep `.env`, credentials, and license
-keys out of the repository.
+`.venv\Scripts\python.exe` directly. Keep `.env` and credentials out of the
+repository.

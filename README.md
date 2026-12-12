@@ -71,10 +71,8 @@ Important environment variables:
 - `OLLAMA_HOST` and `OLLAMA_MODEL`
 - `OMNIX_CONFIG_DIR`
 - `OMNIX_MASTER_PASSWORD` for headless systems without a keyring
-- `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `OMNIX_LICENSE_KEY` for licensed builds
-- `OMNIX_DEV_MODE=1` to bypass licensing in local development
 
-Do not commit `.env`, license keys, API credentials, or encrypted user vaults.
+Do not commit `.env`, API credentials, or encrypted user vaults.
 
 ## Quality and releases
 
@@ -101,10 +99,7 @@ The installable package lives in `src/omnix`. UI code depends on application
 services and stores; persistence and integrations do not depend on PyQt. See
 [ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-Licensing clients call only the `validate-license` Supabase Edge Function. The
-license tables are denied to anonymous and authenticated clients; deploy the SQL
-migration and Edge Function under `supabase/` for production licensing.
-
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Omnix is free software under the MIT License; no license key is required. See
+[LICENSE](LICENSE).

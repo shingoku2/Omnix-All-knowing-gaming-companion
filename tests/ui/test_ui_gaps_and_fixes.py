@@ -15,14 +15,12 @@ from PyQt6.QtWidgets import QMessageBox
 
 from omnix.appearance_tabs import AppAppearanceTab
 from omnix.config import Config
-from omnix.credential_store import CredentialStoreError
 from omnix.game_profile import GameProfile, GameProfileStore
 from omnix.game_profiles_tab import GameProfileDialog, GameProfilesTab
 from omnix.gui import MainWindow, OverlayWindow
 from omnix.keybind_manager import KeybindManager, MacroKeybind
 from omnix.knowledge_pack import KnowledgePack
 from omnix.knowledge_packs_tab import IngestionWorker, KnowledgePacksTab
-from omnix.license_dialog import LicenseDialog
 from omnix.macro_manager import MacroManager, MacroStep, MacroStepType
 from omnix.overlay_modes import ModeTransitionHelper, OverlayModeConfig
 from omnix.session_recap_dialog import SessionRecapDialog
@@ -629,25 +627,3 @@ class TestSettingsTabsAndDialogsFixes:
         dlg.on_progress_error("Backend offline")
         assert dlg.session_text.toPlainText() == "Session OK"
         assert "Backend offline" in dlg.progress_text.toPlainText()
-
-    def test_license_dialog_handles_empty_key_and_unwritable_vault(self, qtbot, monkeypatch):
-        monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **kw: None))
-        store = MagicMock()
-        store.set_credential.side_effect = CredentialStoreError("read-only")
-        validator = MagicMock()
-        validator.credential_store = store
-        validator.validate.return_value = (True, "Valid")
-
-        dlg = LicenseDialog(validator)
-        qtbot.addWidget(dlg)
-
-        # Empty key rejected without calling validator
-        dlg._on_activate()
-        assert "enter a license key" in dlg.status_label.text().lower()
-        validator.validate.assert_not_called()
-
-        # Valid key with unwritable vault does not raise
-        dlg.key_input.setText("KEY-VALID-1234")
-        dlg._on_activate()
-        validator.validate.assert_called_once_with("KEY-VALID-1234")
-        assert dlg.result() == dlg.DialogCode.Accepted

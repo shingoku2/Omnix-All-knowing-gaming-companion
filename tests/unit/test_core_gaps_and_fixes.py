@@ -1,4 +1,4 @@
-"""Unit tests covering core persistence, security, config, licensing, migrations, and startup fixes."""
+"""Unit tests covering core persistence, security, config, migrations, and startup fixes."""
 
 from __future__ import annotations
 
@@ -6,14 +6,12 @@ import functools
 import json
 import os
 import threading
-import time
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
 import omnix
 import omnix.config as config_mod
-import omnix.licensing as licensing_mod
 from omnix.base_store import BaseStore
 from omnix.capabilities import detect_desktop_capabilities
 from omnix.credential_store import CredentialStore
@@ -253,72 +251,6 @@ class TestMigrationsFixes:
 
 
 @pytest.mark.unit
-class TestLicensingFixes:
-    def test_empty_license_key_fails_even_without_server_url(self, tmp_path):
-        store = CredentialStore(base_dir=tmp_path, allow_password_prompt=False)
-        validator = licensing_mod.LicenseValidator("", "", credential_store=store)
-        ok, msg = validator.validate("   ")
-        assert ok is False
-        assert "required" in msg.lower()
-
-    def test_server_rejection_clears_grace_period(self, tmp_path):
-        store = CredentialStore(base_dir=tmp_path, allow_password_prompt=False)
-        store.set_credential("omnix", "license_last_valid", str(time.time()))
-        validator = licensing_mod.LicenseValidator(
-            "https://license.example", "anon-key", credential_store=store
-        )
-        validator._last_valid = time.time()
-
-        fake_resp = MagicMock(status_code=200)
-        fake_resp.json.return_value = {"valid": False, "message": "Revoked"}
-
-        with patch("requests.post", return_value=fake_resp):
-            ok, msg = validator.validate("KEY-123")
-        assert ok is False
-        assert "Revoked" in msg
-        assert validator._last_valid is None
-        assert store.get_credential("omnix", "license_last_valid") is None
-
-    def test_non_dict_response_handled_and_clock_rollback_rejected(self, tmp_path):
-        store = CredentialStore(base_dir=tmp_path, allow_password_prompt=False)
-        # Future timestamp (clock rolled back) must not satisfy grace period
-        store.set_credential("omnix", "license_last_valid", str(time.time() + 3600))
-        validator = licensing_mod.LicenseValidator(
-            "https://license.example", "anon-key", credential_store=store
-        )
-
-        ok, _ = validator._grace_fallback("offline")
-        assert ok is False
-
-        fake_resp = MagicMock(status_code=200)
-        fake_resp.json.return_value = ["not", "a", "dict"]
-        with patch("requests.post", return_value=fake_resp):
-            ok2, msg2 = validator.validate("KEY-123")
-        assert ok2 is False
-        assert "invalid" in msg2.lower()
-
-    def test_get_validator_reconfigures_when_cached_url_empty(self, monkeypatch):
-        monkeypatch.setattr(licensing_mod, "_validator", None)
-        monkeypatch.delenv("SUPABASE_URL", raising=False)
-        monkeypatch.delenv("SUPABASE_ANON_KEY", raising=False)
-        v1 = licensing_mod.get_validator()
-        assert v1.url == ""
-        v2 = licensing_mod.get_validator(supabase_url="https://example.com", anon_key="k")
-        assert v2.url == "https://example.com"
-        monkeypatch.setattr(licensing_mod, "_validator", None)
-
-    def test_get_installation_id_read_error_does_not_overwrite_vault(self):
-        store = MagicMock()
-        store.get_credential.side_effect = TimeoutError("lock timeout")
-
-        id1 = licensing_mod.get_installation_id(store)
-        id2 = licensing_mod.get_installation_id(store)
-
-        assert id1 == id2
-        store.set_credential.assert_not_called()
-
-
-@pytest.mark.unit
 class TestCredentialStoreFixes:
     def test_corrupt_non_dict_vault_quarantined_and_relative_dir_stable(
         self, tmp_path, monkeypatch
@@ -477,15 +409,16 @@ class TestPackageLazyExportsAndMain:
         with pytest.raises(AttributeError):
             _ = omnix.NON_EXISTENT_SYMBOL_XYZ
 
-    def test_main_startup_creates_qapp_before_license_dialog_and_sets_game(
-        self, tmp_path, monkeypatch
-    ):
+    def test_main_startup_sets_game_and_runs_gui_without_license_gate(self, tmp_path, monkeypatch):
         import omnix.__main__ as main_mod
         import omnix.ai_assistant as ai_mod
         import omnix.game_detector as gd_mod
         import omnix.gui as gui_mod
 
         monkeypatch.setenv("OMNIX_CONFIG_DIR", str(tmp_path))
+        # Leftover licensing env from an old .env must not gate startup.
+        monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+        monkeypatch.delenv("OMNIX_DEV_MODE", raising=False)
         monkeypatch.setattr(main_mod, "_pause_for_exit", lambda: None)
 
         fake_cfg = MagicMock()
@@ -498,13 +431,8 @@ class TestPackageLazyExportsAndMain:
         fake_cfg.is_configured.return_value = True
         fake_cfg.has_provider_key.return_value = True
         fake_cfg.credential_store = MagicMock()
-        fake_cfg.credential_store.get_credential.return_value = "KEY-OK"
         fake_cfg.get_provider_config.return_value = {}
         monkeypatch.setattr(config_mod, "Config", lambda **kw: fake_cfg)
-
-        fake_validator = MagicMock()
-        fake_validator.validate.return_value = (True, "Valid")
-        monkeypatch.setattr(licensing_mod, "get_validator", lambda **kw: fake_validator)
 
         fake_detector = MagicMock()
         detected_game = {"name": "Elden Ring", "exe": "eldenring.exe"}

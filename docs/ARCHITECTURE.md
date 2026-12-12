@@ -5,7 +5,7 @@ PyQt desktop UI
        |
 Application services (AI, game watcher, sessions, macros, capabilities)
        |
-Integrations (Ollama, process discovery, input automation, licensing)
+Integrations (Ollama, process discovery, input automation)
        |
 Persistence (JSON stores, encrypted credentials, SQLite FTS5)
 ```
@@ -33,8 +33,3 @@ resolves both the candidate file and each allowed root before using
 component-aware `Path.relative_to()` checks. This preserves traversal defenses
 without rejecting equivalent macOS or Windows path aliases. Tests for this
 boundary must use disposable directories rather than real user paths.
-
-The desktop license client sends a license key and random installation UUID to
-a narrow Supabase Edge Function. Only the function service role can read license
-or seat tables. The application stores the installation UUID and last successful
-validation timestamp in its encrypted credential vault.

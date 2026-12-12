@@ -30,6 +30,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Updated Python repository context and documentation to enforce the boundary
   between the Python/PyQt6 and Rust/Tauri editions.
 
+### Removed
+
+- Removed the license-key gate and Supabase licensing (`omnix.licensing`,
+  `omnix.license_dialog`, and the `supabase/` Edge Function and migration).
+  Omnix is free software under the MIT License and starts without a license
+  key. `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `OMNIX_LICENSE_KEY`, and
+  `OMNIX_DEV_MODE` are no longer read; leftover values in `.env` are harmless.
+
 ### Fixed
 
 - `Config.save()` was a no-op because `config_path` was never set, so overlay

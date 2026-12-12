@@ -207,4 +207,4 @@ Available icons:
 
 ## License
 
-Part of the Omnix AI Gaming Companion project.
+Part of the Omnix AI Gaming Companion project, released under the MIT License.

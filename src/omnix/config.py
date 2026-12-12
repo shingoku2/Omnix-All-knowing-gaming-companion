@@ -733,8 +733,9 @@ class Config:
                 "",
             ]
 
-        # Keep keys this function doesn't manage (SUPABASE_URL, AI_PROVIDER,
-        # MACROS_ENABLED, ...) instead of silently dropping them on save.
+        # Keep keys this function doesn't manage (AI_PROVIDER, MACROS_ENABLED,
+        # retired keys from older releases, ...) instead of silently dropping
+        # them on save.
         managed = {
             "OLLAMA_HOST",
             "OLLAMA_MODEL",
