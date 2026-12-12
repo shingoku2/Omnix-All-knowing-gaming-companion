@@ -73,7 +73,7 @@ pytest.
 
 ```bash
 python -m pip install -e ".[build]"
-pyinstaller GamingAIAssistant.spec --clean --noconfirm
+pyinstaller Omnix.spec --clean --noconfirm
 ```
 
 CI creates unsigned Windows, macOS, and Linux bundles. Production distributors

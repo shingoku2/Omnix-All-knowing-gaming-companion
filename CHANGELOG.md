@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Tauri-specific history, CI, dependency updates, and contributor guidance.
 - Updated Python repository context and documentation to enforce the boundary
   between the Python/PyQt6 and Rust/Tauri editions.
+- Renamed the desktop executable and app metadata from `GamingAIAssistant` to
+  `Omnix`: the PyInstaller specs are now `Omnix.spec` / `Omnix_DEBUG.spec`,
+  producing `dist/Omnix/Omnix[.exe]` (and `Omnix.app` on macOS) with an app
+  icon, a Windows version resource, and a macOS bundle identifier
+  `com.shingoku2.omnix`. The user data directory (`~/.gaming_ai_assistant`)
+  and the keyring service name (`gaming_ai_assistant`) are unchanged, so
+  existing settings, profiles, and stored credentials carry over.
 
 ### Removed
 

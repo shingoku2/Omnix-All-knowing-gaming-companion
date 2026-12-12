@@ -1,5 +1,5 @@
 """
-Gaming AI Assistant - Main Application Entry Point
+Omnix - Main Application Entry Point
 """
 
 import atexit
@@ -64,7 +64,7 @@ def main():
     """Main application entry point with improved error handling."""
 
     print("=" * 60)
-    print("🎮 Gaming AI Assistant")
+    print("🎮 Omnix")
     print("=" * 60)
     print(f"📝 Logging to: {log_file_path}")
     print()

@@ -18,7 +18,7 @@ if sys.platform == "win32":
     sys.stderr = codecs.getwriter("utf-8")(sys.stderr.buffer, "strict")
 
 print("=" * 70)
-print("GAMING AI ASSISTANT - WINDOWS EXECUTABLE BUILDER")
+print("OMNIX - WINDOWS EXECUTABLE BUILDER")
 print("=" * 70)
 
 # Check if PyInstaller is installed
@@ -42,10 +42,10 @@ if os.path.exists("dist"):
 
 # Build the executable
 print("\n[2/4] Building Windows executable...")
-print("  Using GamingAIAssistant.spec for build configuration...")
+print("  Using Omnix.spec for build configuration...")
 print("  This may take several minutes...\n")
 
-cmd = ["pyinstaller", "GamingAIAssistant.spec", "--clean", "--noconfirm"]
+cmd = ["pyinstaller", "Omnix.spec", "--clean", "--noconfirm"]
 
 result = subprocess.run(cmd, capture_output=True, text=True)
 
@@ -58,7 +58,7 @@ print("✓ Build completed!")
 
 # Copy necessary files to dist
 print("\n[3/4] Copying additional files...")
-dist_dir = "dist/GamingAIAssistant"
+dist_dir = "dist/Omnix"
 if os.path.exists(dist_dir):
     # Copy .env.example
     if os.path.exists(".env.example"):
@@ -73,11 +73,11 @@ if os.path.exists(dist_dir):
 
     # Create instructions
     instructions = """
-GAMING AI ASSISTANT - QUICK START
-==================================
+OMNIX - QUICK START
+===================
 
 1. RUN THE APPLICATION:
-   - Double-click GamingAIAssistant.exe
+   - Double-click Omnix.exe
    - Ensure Ollama is running in the background (https://ollama.com)
    - The app will automatically connect
 
@@ -104,11 +104,11 @@ Dota 2, Elden Ring, Dark Souls 3, Cyberpunk 2077, and more!
 print("\n[4/4] Creating distribution package...")
 
 # Create a zip file for easy distribution
-dist_name = "GamingAIAssistant_Windows"
+dist_name = "Omnix_Windows"
 if os.path.exists(f"{dist_name}.zip"):
     os.remove(f"{dist_name}.zip")
 
-shutil.make_archive(dist_name, "zip", "dist", "GamingAIAssistant")
+shutil.make_archive(dist_name, "zip", "dist", "Omnix")
 print(f"  ✓ Created {dist_name}.zip")
 
 # Summary
@@ -116,12 +116,12 @@ print("\n" + "=" * 70)
 print("BUILD COMPLETE!")
 print("=" * 70)
 print(f"\n📦 Windows executable created:")
-print(f"   Location: dist/GamingAIAssistant/GamingAIAssistant.exe")
+print(f"   Location: dist/Omnix/Omnix.exe")
 print(f"\n📦 Distribution package:")
 print(f"   File: {dist_name}.zip")
 print(f"\n💡 To use on Windows:")
 print(f"   1. Extract {dist_name}.zip")
-print(f"   2. Run GamingAIAssistant.exe")
+print(f"   2. Run Omnix.exe")
 print(f"   3. Ensure Ollama is running locally")
 print(f"\n🔒 Security:")
 print(f"   - Local AI inference via Ollama")

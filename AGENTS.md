@@ -6,7 +6,7 @@
 **Single test:** `pytest tests/unit/test_game_detector.py -v` or `pytest -k game_detector`  
 **All tests:** `pytest` | **Coverage:** `pytest --cov=omnix --cov-report=html`
 **Lint/format:** `pre-commit run --all-files` (Black 100cols, isort, flake8, bandit)  
-**Package run:** `python -m omnix` | **Desktop build:** `pyinstaller GamingAIAssistant.spec --clean --noconfirm`
+**Package run:** `python -m omnix` | **Desktop build:** `pyinstaller Omnix.spec --clean --noconfirm`
 
 ## Code Style & Architecture
 **Python 3.11.5+:** 4-space indent, type hints preferred, Black (100 chars), isort (profile=black), flake8 (127 chars, ignore E203)

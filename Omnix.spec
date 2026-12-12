@@ -1,16 +1,83 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Omnix Gaming Companion - PyInstaller Build Specification
+# Omnix - PyInstaller Build Specification
 # Version 3.0 (Pure PyQt6 desktop application)
 #
+# Build: pyinstaller Omnix.spec --clean --noconfirm
+# Output: dist/Omnix/Omnix[.exe] (plus dist/Omnix.app on macOS)
+#
 # Recent Updates:
+# - Renamed executable to Omnix; added app icon, Windows version resource and
+#   macOS .app bundle (EDW-39). User data dir and keyring service unchanged.
 # - Removed React HUD (frontend/dist) — pure PyQt6 UI (2026-05)
 # - Removed PyQt6-WebEngine dependency (2026-05)
 # - Knowledge index persistence fix (2025-11-19)
 
 import os
+import re
 import sys
 
 _SPEC_DIR = os.path.dirname(os.path.abspath(SPEC))
+
+
+def _read_version():
+    """Parse __version__ from src/omnix/__init__.py without importing omnix."""
+    init_path = os.path.join(_SPEC_DIR, 'src', 'omnix', '__init__.py')
+    with open(init_path, encoding='utf-8') as fh:
+        match = re.search(r'^__version__\s*=\s*[\'"]([^\'"]+)[\'"]', fh.read(), re.M)
+    if not match:
+        raise SystemExit(f'Could not find __version__ in {init_path}')
+    return match.group(1)
+
+
+APP_VERSION = _read_version()
+# Windows needs a 4-part numeric tuple; take the leading digits of each part.
+_VERSION_TUPLE = tuple(
+    (
+        [int(m.group()) for m in (re.match(r'\d+', p) for p in APP_VERSION.split('.')) if m]
+        + [0, 0, 0, 0]
+    )[:4]
+)
+
+_ICON_DIR = os.path.join(_SPEC_DIR, 'assets', 'icons')
+if sys.platform == 'win32':
+    APP_ICON = os.path.join(_ICON_DIR, 'omnix.ico')
+elif sys.platform == 'darwin':
+    APP_ICON = os.path.join(_ICON_DIR, 'omnix.icns')
+else:
+    APP_ICON = os.path.join(_ICON_DIR, 'omnix.png')
+
+VERSION_INFO = None
+if sys.platform == 'win32':
+    # Imported lazily: versioninfo needs pefile, which only Windows builds have.
+    from PyInstaller.utils.win32.versioninfo import (
+        FixedFileInfo,
+        StringFileInfo,
+        StringStruct,
+        StringTable,
+        VarFileInfo,
+        VarStruct,
+        VSVersionInfo,
+    )
+
+    VERSION_INFO = VSVersionInfo(
+        ffi=FixedFileInfo(filevers=_VERSION_TUPLE, prodvers=_VERSION_TUPLE),
+        kids=[
+            StringFileInfo([
+                StringTable('040904B0', [
+                    StringStruct('CompanyName', 'shingoku2'),
+                    StringStruct('FileDescription', 'Omnix'),
+                    StringStruct('FileVersion', APP_VERSION),
+                    StringStruct('InternalName', 'Omnix'),
+                    StringStruct('LegalCopyright', 'MIT License'),
+                    StringStruct('OriginalFilename', 'Omnix.exe'),
+                    StringStruct('ProductName', 'Omnix'),
+                    StringStruct('ProductVersion', APP_VERSION),
+                ])
+            ]),
+            VarFileInfo([VarStruct('Translation', [1033, 1200])]),
+        ],
+    )
+
 _PYNPUT_IMPORTS = {
     'win32': ['pynput.keyboard._win32', 'pynput.mouse._win32'],
     'darwin': ['pynput.keyboard._darwin', 'pynput.mouse._darwin'],
@@ -68,7 +135,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name='GamingAIAssistant',
+    name='Omnix',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -79,6 +146,8 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon=APP_ICON,
+    version=VERSION_INFO,
 )
 coll = COLLECT(
     exe,
@@ -87,5 +156,20 @@ coll = COLLECT(
     strip=False,
     upx=True,
     upx_exclude=[],
-    name='GamingAIAssistant',
+    name='Omnix',
 )
+
+if sys.platform == 'darwin':
+    app = BUNDLE(
+        coll,
+        name='Omnix.app',
+        icon=APP_ICON,
+        bundle_identifier='com.shingoku2.omnix',
+        info_plist={
+            'CFBundleName': 'Omnix',
+            'CFBundleDisplayName': 'Omnix',
+            'CFBundleShortVersionString': APP_VERSION,
+            'CFBundleVersion': APP_VERSION,
+            'NSHighResolutionCapable': True,
+        },
+    )

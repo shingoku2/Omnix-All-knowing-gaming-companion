@@ -17,14 +17,14 @@ adjusted).
 
 3. Build the unsigned onedir bundle from the maintained spec:
 
-       python -m PyInstaller GamingAIAssistant.spec --clean --noconfirm
+       python -m PyInstaller Omnix.spec --clean --noconfirm
 
-The bundle is written to `dist\GamingAIAssistant\`. Launch
-`GamingAIAssistant.exe` from that directory to smoke-test the build. The
+The bundle is written to `dist\Omnix\`. Launch
+`Omnix.exe` from that directory to smoke-test the build. The
 specification packages `omnix` from `src/omnix`; no WebEngine or legacy flat
 module hidden-import list is required.
 
-For a debug build, use `GamingAIAssistant_debug.spec` instead. Release builds
+For a debug build, use `Omnix_DEBUG.spec` instead. Release builds
 are unsigned; apply the project's code-signing process before distribution.
 
 Troubleshooting:

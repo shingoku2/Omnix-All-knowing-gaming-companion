@@ -2,7 +2,7 @@
 """
 Ollama Integration Verification Script
 
-This script tests the Ollama integration in Omnix Gaming AI Assistant.
+This script tests the Ollama integration in Omnix.
 Run this script to verify that Ollama is properly installed and configured.
 
 Usage:
@@ -162,7 +162,7 @@ def main():
     print("OMNIX OLLAMA INTEGRATION VERIFICATION")
     print("=" * 60)
     print("\nThis script will verify that Ollama is properly integrated")
-    print("with Omnix Gaming AI Assistant.\n")
+    print("with Omnix.\n")
 
     results = []
 

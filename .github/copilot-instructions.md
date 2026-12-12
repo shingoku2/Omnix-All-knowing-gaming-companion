@@ -119,8 +119,8 @@ python main.py
 
 # Manual
 pip install pyinstaller
-pyinstaller GamingAIAssistant.spec
-# Output: dist\GamingAIAssistant\GamingAIAssistant.exe
+pyinstaller Omnix.spec
+# Output: dist\Omnix\Omnix.exe
 ```
 
 ### Adding New Game Profile

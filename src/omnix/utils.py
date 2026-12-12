@@ -69,7 +69,7 @@ def setup_logging(log_level: str = "INFO") -> Path:
         # Immediately write a test message to ensure file is created
         test_logger = logging.getLogger("startup")
         test_logger.info("=" * 70)
-        test_logger.info("Gaming AI Assistant - Log Started")
+        test_logger.info("Omnix - Log Started")
         test_logger.info(f"Log file: {log_file}")
         test_logger.info(f"Timestamp: {datetime.now()}")
         test_logger.info("=" * 70)

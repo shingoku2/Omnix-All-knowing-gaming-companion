@@ -15,10 +15,10 @@ python -m omnix
 Build the desktop bundle from the repository root:
 
 ```powershell
-python -m PyInstaller GamingAIAssistant.spec --clean --noconfirm
+python -m PyInstaller Omnix.spec --clean --noconfirm
 ```
 
-The output is `dist\GamingAIAssistant\GamingAIAssistant.exe`. The spec is the
+The output is `dist\Omnix\Omnix.exe`. The spec is the
 single source of truth; do not maintain a second list of hidden imports.
 
 If PowerShell blocks activation, run

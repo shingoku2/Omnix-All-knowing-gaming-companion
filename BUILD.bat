@@ -80,15 +80,15 @@ echo.
 echo [5/5] Building executable...
 
 if /i "%MODE%"=="debug" (
-    echo Using GamingAIAssistant_DEBUG.spec...
-    python -m PyInstaller GamingAIAssistant_DEBUG.spec --clean --noconfirm
-    set "DIST_DIR=dist\GamingAIAssistant_DEBUG"
-    set "EXE_NAME=GamingAIAssistant_DEBUG.exe"
+    echo Using Omnix_DEBUG.spec...
+    python -m PyInstaller Omnix_DEBUG.spec --clean --noconfirm
+    set "DIST_DIR=dist\Omnix_DEBUG"
+    set "EXE_NAME=Omnix_DEBUG.exe"
 ) else (
-    echo Using GamingAIAssistant.spec...
-    python -m PyInstaller GamingAIAssistant.spec --clean --noconfirm
-    set "DIST_DIR=dist\GamingAIAssistant"
-    set "EXE_NAME=GamingAIAssistant.exe"
+    echo Using Omnix.spec...
+    python -m PyInstaller Omnix.spec --clean --noconfirm
+    set "DIST_DIR=dist\Omnix"
+    set "EXE_NAME=Omnix.exe"
 )
 
 if errorlevel 1 (
@@ -128,7 +128,7 @@ if /i "%MODE%"=="release" (
         echo.
         echo STEP 1: First Run
         echo --------------------------------
-        echo 1. Double-click: GamingAIAssistant.exe
+        echo 1. Double-click: Omnix.exe
         echo 2. Ensure Ollama is running in the background
         echo 3. The app will automatically connect and be ready
         echo.
