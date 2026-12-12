@@ -29,6 +29,13 @@ precedence over `.env`. Values in a `config.json` left over from before 3.0
 are ignored, apart from an API key, which moves into the encrypted vault on the
 next save. To go back to `.env`-only settings, delete `config.json`.
 
+The first-run setup wizard opens only for a brand-new profile. A profile
+directory that already holds user data (`config.json`, keybinds, macros,
+theme, game profiles, knowledge packs, credentials, or session logs) counts as
+set up, and `config.json` records `"setup_completed": true` after the wizard is
+finished or cancelled. Re-run it from **Quick Settings → Setup Wizard**, or
+set `OMNIX_SKIP_SETUP_WIZARD=1` to suppress it (tests and automation do this).
+
 If a profile reports a schema newer than the application supports, Omnix stops
 instead of attempting a downgrade. Install the newer application or restore a
 matching backup.

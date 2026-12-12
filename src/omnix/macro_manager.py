@@ -1,7 +1,7 @@
 """
 Macro Manager Module
 Handles macro creation, editing, and execution for gaming automation
-Supports keyboard/mouse input, delays with jitter, and AI-assisted macro generation
+Supports keyboard/mouse input and delays with jitter
 """
 
 import logging

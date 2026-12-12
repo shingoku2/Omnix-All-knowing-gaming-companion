@@ -28,7 +28,6 @@ core_modules = [
     'macro_manager.py',
     'macro_store.py',
     'macro_runner.py',
-    'macro_ai_generator.py',
     'keybind_manager.py',
     'session_logger.py',
     'session_coaching.py',

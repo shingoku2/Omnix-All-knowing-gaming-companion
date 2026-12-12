@@ -40,6 +40,7 @@ from omnix.keybind_manager import KeybindManager
 from omnix.macro_manager import MacroManager
 from omnix.providers_tab import FetchModelsThread
 from omnix.settings_dialog import TabbedSettingsDialog
+from omnix.setup_wizard import run_setup_wizard
 from omnix.ui.design_system import OmnixDesignSystem, design_system
 from omnix.ui.theme_manager import OmnixThemeManager
 
@@ -577,6 +578,11 @@ class MainWindow(QMainWindow):
         knowledge_btn.clicked.connect(self._open_knowledge_manager)
         layout.addWidget(knowledge_btn)
 
+        self.setup_wizard_btn = QPushButton("SETUP WIZARD")
+        self.setup_wizard_btn.setObjectName("neon-button-secondary")
+        self.setup_wizard_btn.clicked.connect(self._run_setup_wizard)
+        layout.addWidget(self.setup_wizard_btn)
+
         if not self.capabilities.automation_available:
             automation_notice = QLabel(self.capabilities.reason)
             automation_notice.setObjectName("game-info-label")
@@ -803,6 +809,11 @@ class MainWindow(QMainWindow):
             self.overlay_window.setStyleSheet(self.theme_manager.get_overlay_stylesheet(opacity))
 
     def _on_provider_config_changed(self, _provider: str, _credentials: dict) -> None:
+        # Provider clients bind the Ollama host when built; rebuild them so a
+        # changed host (Settings or setup wizard) takes effect without restart.
+        reload_provider = getattr(self.ai_assistant, "reload_provider", None)
+        if callable(reload_provider):
+            reload_provider()
         model = getattr(self.config, "ollama_model", None)
         if model:
             self.model_combo.blockSignals(True)
@@ -818,6 +829,10 @@ class MainWindow(QMainWindow):
 
     def _open_knowledge_manager(self) -> None:
         self._open_settings_tab(2)
+
+    def _run_setup_wizard(self) -> None:
+        if run_setup_wizard(self.config, parent=self):
+            self._on_provider_config_changed("ollama", {})
 
     def _sync_assistant_model(self, model: str) -> None:
         if not model or self.ai_assistant is None:

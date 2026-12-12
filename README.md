@@ -11,6 +11,8 @@ in [Omnix Tauri](https://github.com/shingoku2/Omnix-Tauri).
 ## Features
 
 - Local AI through Ollama, with no cloud AI account required.
+- First-run setup wizard for the Ollama host and model, re-runnable from Quick
+  Settings.
 - Passive game detection and custom game profiles.
 - PDF, web, text, and note knowledge packs with SQLite FTS5 and TF-IDF ranking.
 - Explicitly enabled keyboard and mouse macros with repeat and timeout limits.

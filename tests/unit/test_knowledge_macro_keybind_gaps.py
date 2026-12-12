@@ -1,4 +1,4 @@
-"""Unit tests covering knowledge packs/store/index/ingestion/integration, macros, AI macro generator, and keybinds."""
+"""Unit tests covering knowledge packs/store/index/ingestion/integration, macros, and keybinds."""
 
 from __future__ import annotations
 
@@ -20,7 +20,6 @@ from omnix.knowledge_ingestion import (
 from omnix.knowledge_integration import KnowledgeIntegration
 from omnix.knowledge_pack import KnowledgePack, KnowledgeSource, RetrievedChunk
 from omnix.knowledge_store import KnowledgePackStore
-from omnix.macro_ai_generator import MacroAIGenerator
 from omnix.macro_manager import Macro, MacroManager, MacroStep, MacroStepType
 from omnix.macro_runner import MacroExecutionState, MacroRunner
 from omnix.macro_store import MacroStore
@@ -287,50 +286,7 @@ class TestKnowledgeIngestionAndIntegration:
 
 
 @pytest.mark.unit
-class TestMacroGeneratorManagerRunnerAndKeybinds:
-    def test_macro_ai_generator_handles_router_dict_and_refines_preserving_metadata(self):
-        router = MagicMock()
-        router.chat.return_value = {
-            "content": "Here is your macro:\n```json\n"
-            '{"name": "Quick Heal", "description": "Use potion", "steps": ['
-            '{"type": "key_press", "key": "r", "duration_ms": 50},'
-            '{"type": "delay", "duration_ms": 200}'
-            "]}\n```"
-        }
-        gen = MacroAIGenerator(ai_router=router)
-        macro, msg = gen.generate_macro("Drink a healing flask", game_name="Elden Ring")
-        assert macro is not None
-        assert "success" in msg.lower()
-        assert macro.name == "Quick Heal"
-        assert len(macro.steps) == 2
-
-        # Refine preserves original metadata
-        macro.game_profile_id = "elden_ring"
-        macro.enabled = False
-        macro.max_repeat = 2
-        macro.execution_timeout = 12.0
-        router.chat.return_value = {
-            "content": json.dumps(
-                {
-                    "name": "Faster Heal",
-                    "description": "Quick",
-                    "steps": [{"type": "key_press", "key": "r", "duration_ms": 25}],
-                }
-            )
-        }
-        refined, msg2 = gen.refine_macro(macro, "Make it faster")
-        assert refined is not None
-        assert "success" in msg2.lower() or "refined" in msg2.lower()
-        assert refined.game_profile_id == "elden_ring"
-        assert refined.enabled is False
-        assert refined.max_repeat == 2
-        assert refined.execution_timeout == 12.0
-
-        # Invalid non-dict JSON or null numerics handled safely
-        assert gen._extract_json_from_response("[1, 2, 3]") is None
-        ok_valid, _ = gen._validate_macro_data({"name": "X", "steps": "not-a-list"})
-        assert ok_valid is False
-
+class TestMacroManagerRunnerAndKeybinds:
     def test_macro_manager_migration_duplicate_and_validation(self):
         mgr = MacroManager()
         # Legacy migration: WAIT duration + SEND_MESSAGE action

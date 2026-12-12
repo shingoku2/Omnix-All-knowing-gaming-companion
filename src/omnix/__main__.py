@@ -95,6 +95,18 @@ def main():
 
         config = Config(require_keys=False, config_dir=str(config_dir))
 
+        # First run: let the wizard pick the Ollama host/model before the AI
+        # assistant is built from them. run_gui() reuses this QApplication.
+        from omnix.setup_wizard import run_setup_wizard, should_show_setup_wizard
+
+        if should_show_setup_wizard(config):
+            from PyQt6.QtWidgets import QApplication
+
+            if QApplication.instance() is None:
+                _wizard_app = QApplication(sys.argv)  # noqa: F841 - kept alive for run_gui
+            logger.info("First run detected - showing setup wizard")
+            run_setup_wizard(config)
+
         logger.info("Configuration loaded")
         logger.info("  AI Provider: %s", config.ai_provider)
         logger.info("  Hotkey: %s", config.overlay_hotkey)
