@@ -50,19 +50,32 @@ MACROS_FILE = CONFIG_DIR / "macros.json"
 THEME_FILE = CONFIG_DIR / "theme.json"
 
 
+def _default_config_dir() -> Path:
+    """Return the profile directory, resolved the way Config resolves it."""
+    return Path(
+        os.getenv("OMNIX_CONFIG_DIR") or str(Path.home() / ".gaming_ai_assistant")
+    ).expanduser()
+
+
+def _legacy_frozen_env_path() -> Path:
+    """Return the .env beside the executable, where frozen builds used to keep it."""
+    return Path(sys.executable).parent / ".env"
+
+
 def _frozen_env_path() -> Path:
     """Return the .env path a frozen (PyInstaller) build reads and writes.
 
     The macOS build ships as Omnix.app, so sys.executable sits in
     Omnix.app/Contents/MacOS. That folder is inside the app bundle and is
     often read-only (Gatekeeper translocates downloaded unsigned apps), so
-    the macOS build keeps .env in the per-user config directory instead.
+    the macOS build keeps .env in the per-user profile directory instead.
     Windows and Linux keep .env beside the executable; the Windows
     installer is per-user, so that folder stays writable.
     """
     if sys.platform == "darwin":
-        return CONFIG_DIR / ".env"
-    return Path(sys.executable).parent / ".env"
+        return _default_config_dir() / ".env"
+    return _legacy_frozen_env_path()
+
 
 # AI Provider Constants
 DEFAULT_AI_PROVIDER = "ollama"
@@ -203,9 +216,7 @@ class Config:
                 config.json in the configuration directory
             config_dir: Optional configuration directory override
         """
-        default_config_dir = Path(
-            os.getenv("OMNIX_CONFIG_DIR") or str(Path.home() / ".gaming_ai_assistant")
-        ).expanduser()
+        default_config_dir = _default_config_dir()
         resolved_config_dir = (
             Path(config_dir).expanduser()
             if config_dir
@@ -236,7 +247,10 @@ class Config:
             ]
 
             if getattr(sys, "frozen", False):
-                possible_paths.insert(0, _frozen_env_path())
+                # The legacy file beside the executable comes straight after
+                # the current one, so a macOS profile that has not saved since
+                # .env moved still loads its old settings.
+                possible_paths[0:0] = [_frozen_env_path(), _legacy_frozen_env_path()]
 
             for env_path in possible_paths:
                 if env_path.exists():
@@ -666,10 +680,15 @@ class Config:
         else:
             env_path = Path(__file__).parent.parent / ".env"
 
-        # Read existing .env file if it exists
+        # Read existing .env file if it exists. On the first save after the
+        # macOS build moved .env out of Omnix.app, read the old file instead,
+        # so keys this method does not manage carry over to the new location.
+        read_path = env_path
+        if getattr(sys, "frozen", False) and not env_path.exists():
+            read_path = _legacy_frozen_env_path()
         existing_content = {}
-        if env_path.exists():
-            with open(env_path, "r", encoding="utf-8") as f:
+        if read_path.exists():
+            with open(read_path, "r", encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if line and not line.startswith("#") and "=" in line:

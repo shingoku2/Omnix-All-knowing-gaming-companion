@@ -31,8 +31,10 @@ Data-durability conventions (see `tests/unit/test_review_fixes.py`):
   `_atomic_write_text`/`_atomic_write_json`.
 - `Config.save_to_env` must keep `.env` keys it does not manage.
 - Frozen builds find `.env` through `_frozen_env_path()`: beside the
-  executable on Windows and Linux, but in `CONFIG_DIR` on macOS, because
-  `Omnix.app/Contents/MacOS` is often read-only.
+  executable on Windows and Linux, but in the profile directory on macOS,
+  because `Omnix.app/Contents/MacOS` is often read-only. Until the new file
+  exists, macOS still loads the old `.env` beside the executable, and the
+  first `save_to_env` copies its unmanaged keys across.
 - `Config.save()` writes `<config_dir>/config.json`, which loads after `.env`
   and so wins. Any code that calls `save_to_env` with in-memory `Config` values
   must also call `config.save()`, or a stale JSON value overrides the change on
