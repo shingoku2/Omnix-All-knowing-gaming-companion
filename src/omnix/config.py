@@ -49,6 +49,21 @@ KEYBINDS_FILE = CONFIG_DIR / "keybinds.json"
 MACROS_FILE = CONFIG_DIR / "macros.json"
 THEME_FILE = CONFIG_DIR / "theme.json"
 
+
+def _frozen_env_path() -> Path:
+    """Return the .env path a frozen (PyInstaller) build reads and writes.
+
+    The macOS build ships as Omnix.app, so sys.executable sits in
+    Omnix.app/Contents/MacOS. That folder is inside the app bundle and is
+    often read-only (Gatekeeper translocates downloaded unsigned apps), so
+    the macOS build keeps .env in the per-user config directory instead.
+    Windows and Linux keep .env beside the executable; the Windows
+    installer is per-user, so that folder stays writable.
+    """
+    if sys.platform == "darwin":
+        return CONFIG_DIR / ".env"
+    return Path(sys.executable).parent / ".env"
+
 # AI Provider Constants
 DEFAULT_AI_PROVIDER = "ollama"
 SUPPORTED_AI_PROVIDERS = [DEFAULT_AI_PROVIDER]  # Currently only Ollama is supported
@@ -221,8 +236,7 @@ class Config:
             ]
 
             if getattr(sys, "frozen", False):
-                bundle_dir = Path(sys.executable).parent
-                possible_paths.insert(0, bundle_dir / ".env")
+                possible_paths.insert(0, _frozen_env_path())
 
             for env_path in possible_paths:
                 if env_path.exists():
@@ -648,7 +662,7 @@ class Config:
         """
         # Determine .env file location
         if getattr(sys, "frozen", False):
-            env_path = Path(sys.executable).parent / ".env"
+            env_path = _frozen_env_path()
         else:
             env_path = Path(__file__).parent.parent / ".env"
 

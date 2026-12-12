@@ -74,6 +74,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The macOS app keeps `.env` in the per-user config folder instead of inside
+  `Omnix.app`, so saving settings works when macOS runs the app from a
+  read-only location.
+
 - `Config.save()` was a no-op because `config_path` was never set, so overlay
   position/size and the Quick Settings model choice were lost on restart. It
   now defaults to `config.json` in the profile directory, which loads after
