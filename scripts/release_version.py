@@ -6,6 +6,8 @@ Usage:
         or v<__version__>-rcN.
     python scripts/release_version.py label --dev <short-sha>
         Manual build: prints "<version>-dev.<short-sha>".
+    python scripts/release_version.py version
+        Prints __version__ (e.g. "3.0.0"), the Windows installer's AppVersion.
     python scripts/release_version.py notes --output release-notes.md
         Writes the CHANGELOG section for __version__ (falling back to
         [Unreleased]) plus the fixed release disclaimer.
@@ -35,6 +37,9 @@ _DEV_SHA_RE = re.compile(r"^[0-9a-f]{4,40}$")
 
 # One line per bullet: GitHub renders single newlines in release notes as breaks.
 _NOTES_BULLETS = (
+    "**Windows:** `-windows-x64-setup.exe` installs Omnix for your user (no admin needed; "
+    "uninstall from *Settings* → *Apps*, which keeps your data); `-windows-x64.zip` is "
+    "the portable build: extract it and run `Omnix.exe`.",
     "**Unsigned builds.** These binaries are not code-signed. On Windows, SmartScreen may "
     'warn "Windows protected your PC": choose *More info* → *Run anyway*. On macOS, '
     "Gatekeeper blocks the app on first launch: right-click `Omnix.app` → *Open*, or allow "
@@ -164,6 +169,7 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT) -> int:
     source = label.add_mutually_exclusive_group(required=True)
     source.add_argument("--tag", help="release tag, e.g. v3.0.0 or v3.0.0-rc1")
     source.add_argument("--dev", metavar="SHORT_SHA", help="short commit SHA for a dev build")
+    sub.add_parser("version", help="print __version__ after checking it matches pyproject.toml")
     notes = sub.add_parser("notes", help="write GitHub release notes")
     notes.add_argument("--output", type=Path, required=True)
     arch = sub.add_parser("arch", help="print the artifact architecture (x64 or arm64)")
@@ -174,6 +180,8 @@ def main(argv: list[str] | None = None, root: Path = REPO_ROOT) -> int:
         if args.command == "arch":
             machine = args.machine if args.machine is not None else platform.machine()
             print(normalize_arch(machine))
+        elif args.command == "version":
+            print(checked_version(root))
         elif args.command == "label":
             version = checked_version(root)
             print(tag_label(args.tag, version) if args.tag else dev_label(args.dev, version))
