@@ -31,7 +31,8 @@ __pycache__/
 # Editors
 .vscode/
 .idea/
-.vs/                 # Visual Studio IDE workspace (local paths, do not commit)
+# Visual Studio IDE workspace (local paths, do not commit)
+.vs/
 *.swp
 *.swo
 
@@ -51,6 +52,11 @@ coverage.json
 .mypy_cache/
 .pytest_cache/
 .tox/
+.tmp_tests/
+
+# Stray local artifacts
+core_old.txt
+bandit_scan_results.json
 
 # Tooling
 .pre-commit-cache/
