@@ -235,7 +235,7 @@ jobs:
       # Only the per-platform artifacts: a broader Omnix-<label>-* would also
       # match the Omnix-<label>-all artifact uploaded by an earlier attempt
       # of this job and nest it under release/ on a re-run.
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: Omnix-${{ needs.version.outputs.label }}-{linux,windows,macos}-*
           path: release
