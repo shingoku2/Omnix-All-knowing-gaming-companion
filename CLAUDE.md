@@ -76,6 +76,12 @@ soupsieve 2.x fork for 3.11.0-3.11.4. Audit the lock the way Dependabot sees
 it with `uv export --frozen --all-extras --no-hashes --no-emit-project -o
 <file>` then `pip-audit --no-deps --disable-pip -r <file>`.
 
+Dependabot (`.github/dependabot.yml`): version updates for `pip` and
+`github-actions` run monthly, each ecosystem grouped into one PR, with
+`open-pull-requests-limit: 2`. Security updates ignore those settings and still
+open right away. Do not add `reviewers`: GitHub removed that option in 2025;
+use CODEOWNERS for review requests instead.
+
 Log redaction: `security.redact_url` masks everything up to the last `@` as
 userinfo, because `urlsplit` ends the netloc at the first `/`, `?` or `#` and
 would leave part of a password typed with those characters in the path or

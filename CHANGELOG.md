@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dependabot version updates for Python and GitHub Actions now run monthly
+  instead of weekly, grouped into one PR per ecosystem and capped at 2 open
+  PRs each. Security updates are unchanged. Dropped the `reviewers` option,
+  which GitHub no longer supports.
 - README install/download docs: per-OS release downloads (macOS marked
   experimental), Ollama requirements, unsigned-build and checksum
   instructions, data folder location, quick start and troubleshooting.
